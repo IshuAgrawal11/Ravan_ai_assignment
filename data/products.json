@@ -1,0 +1,290 @@
+[
+  {
+    "id": "iphone-16-pro-256",
+    "name": "iPhone 16 Pro 256GB",
+    "brand": "Apple",
+    "category": "Smartphones",
+    "priceAed": 4699,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "8GB",
+      "storage": "256GB",
+      "display": "6.3-inch Super Retina XDR OLED",
+      "battery": "3582mAh"
+    },
+    "image": "/images/products/iphone-16-pro-256.png"
+  },
+  {
+    "id": "galaxy-s24-ultra-512",
+    "name": "Galaxy S24 Ultra 512GB",
+    "brand": "Samsung",
+    "category": "Smartphones",
+    "priceAed": 4699,
+    "rating": 4.8,
+    "inStock": true,
+    "specs": {
+      "ram": "12GB",
+      "storage": "512GB",
+      "display": "6.8-inch Dynamic AMOLED 2X",
+      "battery": "5000mAh"
+    },
+    "image": "/images/products/galaxy-s24-ultra-512.png"
+  },
+  {
+    "id": "pixel-9-pro-256",
+    "name": "Pixel 9 Pro 256GB",
+    "brand": "Google",
+    "category": "Smartphones",
+    "priceAed": 3999,
+    "rating": 4.7,
+    "inStock": true,
+    "specs": {
+      "ram": "16GB",
+      "storage": "256GB",
+      "display": "6.3-inch Super Actua OLED",
+      "battery": "4700mAh"
+    },
+    "image": "/images/products/pixel-9-pro-256.png"
+  },
+  {
+    "id": "macbook-pro-14-m4",
+    "name": "MacBook Pro 14 M4 Pro",
+    "brand": "Apple",
+    "category": "Laptops",
+    "priceAed": 7999,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "24GB",
+      "storage": "512GB SSD",
+      "display": "14.2-inch Liquid Retina XDR",
+      "battery": "Up to 22 hours"
+    },
+    "image": "/images/products/macbook-pro-14-m4.png"
+  },
+  {
+    "id": "dell-xps-13-9345",
+    "name": "XPS 13 9345",
+    "brand": "Dell",
+    "category": "Laptops",
+    "priceAed": 5499,
+    "rating": 4.6,
+    "inStock": true,
+    "specs": {
+      "ram": "16GB",
+      "storage": "512GB SSD",
+      "display": "13.4-inch FHD+ InfinityEdge",
+      "battery": "Up to 18 hours"
+    },
+    "image": "/images/products/dell-xps-13-9345.png"
+  },
+  {
+    "id": "rog-zephyrus-g16",
+    "name": "ROG Zephyrus G16",
+    "brand": "ASUS",
+    "category": "Laptops",
+    "priceAed": 8499,
+    "rating": 4.8,
+    "inStock": false,
+    "specs": {
+      "ram": "32GB",
+      "storage": "1TB SSD",
+      "display": "16-inch 2.5K OLED 240Hz",
+      "battery": "90Wh"
+    },
+    "image": "/images/products/rog-zephyrus-g16.png"
+  },
+  {
+    "id": "lg-c4-65-oled",
+    "name": "65-inch C4 4K OLED Evo",
+    "brand": "LG",
+    "category": "Smart TVs",
+    "priceAed": 6499,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "4GB",
+      "storage": "16GB",
+      "display": "65-inch 4K OLED 120Hz",
+      "battery": "AC Powered"
+    },
+    "image": "/images/products/lg-c4-65-oled.png"
+  },
+  {
+    "id": "samsung-qn90d-55",
+    "name": "55-inch QN90D Neo QLED 4K",
+    "brand": "Samsung",
+    "category": "Smart TVs",
+    "priceAed": 4299,
+    "rating": 4.7,
+    "inStock": true,
+    "specs": {
+      "ram": "4GB",
+      "storage": "16GB",
+      "display": "55-inch 4K Neo QLED 144Hz",
+      "battery": "AC Powered"
+    },
+    "image": "/images/products/samsung-qn90d-55.png"
+  },
+  {
+    "id": "sony-bravia-a80l-65",
+    "name": "65-inch Bravia XR A80L OLED",
+    "brand": "Sony",
+    "category": "Smart TVs",
+    "priceAed": 6999,
+    "rating": 4.8,
+    "inStock": true,
+    "specs": {
+      "ram": "4GB",
+      "storage": "32GB",
+      "display": "65-inch 4K XR OLED 120Hz",
+      "battery": "AC Powered"
+    },
+    "image": "/images/products/sony-bravia-a80l-65.png"
+  },
+  {
+    "id": "sony-wh-1000xm5",
+    "name": "WH-1000XM5 Wireless Headphones",
+    "brand": "Sony",
+    "category": "Audio",
+    "priceAed": 1249,
+    "rating": 4.8,
+    "inStock": true,
+    "specs": {
+      "ram": "N/A",
+      "storage": "N/A",
+      "display": "Over-Ear ANC",
+      "battery": "Up to 30 hours"
+    },
+    "image": "/images/products/sony-wh-1000xm5.png"
+  },
+  {
+    "id": "airpods-pro-2-usbc",
+    "name": "AirPods Pro (2nd Gen, USB-C)",
+    "brand": "Apple",
+    "category": "Audio",
+    "priceAed": 949,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "N/A",
+      "storage": "N/A",
+      "display": "In-Ear ANC",
+      "battery": "Up to 6 hours (30h with case)"
+    },
+    "image": "/images/products/airpods-pro-2-usbc.png"
+  },
+  {
+    "id": "bose-qc-ultra-earbuds",
+    "name": "QuietComfort Ultra Earbuds",
+    "brand": "Bose",
+    "category": "Audio",
+    "priceAed": 1099,
+    "rating": 4.6,
+    "inStock": true,
+    "specs": {
+      "ram": "N/A",
+      "storage": "N/A",
+      "display": "In-Ear Spatial ANC",
+      "battery": "Up to 6 hours (24h with case)"
+    },
+    "image": "/images/products/bose-qc-ultra-earbuds.png"
+  },
+  {
+    "id": "apple-watch-ultra-2",
+    "name": "Apple Watch Ultra 2 (49mm)",
+    "brand": "Apple",
+    "category": "Smartwatches",
+    "priceAed": 3199,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "2GB",
+      "storage": "64GB",
+      "display": "49mm Always-On Retina LTPO OLED",
+      "battery": "Up to 36 hours"
+    },
+    "image": "/images/products/apple-watch-ultra-2.png"
+  },
+  {
+    "id": "galaxy-watch-ultra",
+    "name": "Galaxy Watch Ultra (47mm)",
+    "brand": "Samsung",
+    "category": "Smartwatches",
+    "priceAed": 2399,
+    "rating": 4.7,
+    "inStock": true,
+    "specs": {
+      "ram": "2GB",
+      "storage": "32GB",
+      "display": "1.5-inch Super AMOLED",
+      "battery": "Up to 60 hours"
+    },
+    "image": "/images/products/galaxy-watch-ultra.png"
+  },
+  {
+    "id": "garmin-fenix-8-47",
+    "name": "Fenix 8 AMOLED (47mm)",
+    "brand": "Garmin",
+    "category": "Smartwatches",
+    "priceAed": 3799,
+    "rating": 4.8,
+    "inStock": true,
+    "specs": {
+      "ram": "2GB",
+      "storage": "32GB",
+      "display": "1.4-inch AMOLED Sapphire",
+      "battery": "Up to 16 days"
+    },
+    "image": "/images/products/garmin-fenix-8-47.png"
+  },
+  {
+    "id": "ipad-pro-13-m4",
+    "name": "iPad Pro 13 M4 256GB",
+    "brand": "Apple",
+    "category": "Tablets",
+    "priceAed": 5199,
+    "rating": 4.9,
+    "inStock": true,
+    "specs": {
+      "ram": "8GB",
+      "storage": "256GB",
+      "display": "13-inch Ultra Retina XDR Tandem OLED",
+      "battery": "Up to 10 hours"
+    },
+    "image": "/images/products/ipad-pro-13-m4.png"
+  },
+  {
+    "id": "galaxy-tab-s9-ultra",
+    "name": "Galaxy Tab S9 Ultra 256GB",
+    "brand": "Samsung",
+    "category": "Tablets",
+    "priceAed": 4399,
+    "rating": 4.8,
+    "inStock": true,
+    "specs": {
+      "ram": "12GB",
+      "storage": "256GB",
+      "display": "14.6-inch Dynamic AMOLED 2X",
+      "battery": "11200mAh"
+    },
+    "image": "/images/products/galaxy-tab-s9-ultra.png"
+  },
+  {
+    "id": "xiaomi-pad-6s-pro",
+    "name": "Xiaomi Pad 6S Pro 256GB",
+    "brand": "Xiaomi",
+    "category": "Tablets",
+    "priceAed": 2299,
+    "rating": 4.5,
+    "inStock": true,
+    "specs": {
+      "ram": "8GB",
+      "storage": "256GB",
+      "display": "12.4-inch 3K 144Hz LCD",
+      "battery": "10000mAh"
+    },
+    "image": "/images/products/xiaomi-pad-6s-pro.png"
+  }
+]
