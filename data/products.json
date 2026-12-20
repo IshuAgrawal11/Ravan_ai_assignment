@@ -13,7 +13,7 @@
       "display": "6.3-inch Super Retina XDR OLED",
       "battery": "3582mAh"
     },
-    "image": "/images/products/iphone-16-pro-256.png"
+    "image": "/images/products/iphone-16-pro-256.jpg"
   },
   {
     "id": "galaxy-s24-ultra-512",
@@ -45,7 +45,7 @@
       "display": "6.3-inch Super Actua OLED",
       "battery": "4700mAh"
     },
-    "image": "/images/products/pixel-9-pro-256.png"
+    "image": "/images/products/pixel-9-pro-256.webp"
   },
   {
     "id": "macbook-pro-14-m4",
@@ -61,7 +61,7 @@
       "display": "14.2-inch Liquid Retina XDR",
       "battery": "Up to 22 hours"
     },
-    "image": "/images/products/macbook-pro-14-m4.png"
+    "image": "/images/products/macbook-pro-14-m4.jpg"
   },
   {
     "id": "dell-xps-13-9345",
@@ -77,7 +77,7 @@
       "display": "13.4-inch FHD+ InfinityEdge",
       "battery": "Up to 18 hours"
     },
-    "image": "/images/products/dell-xps-13-9345.png"
+    "image": "/images/products/dell-xps-13-9345.jpg"
   },
   {
     "id": "rog-zephyrus-g16",
@@ -109,7 +109,7 @@
       "display": "65-inch 4K OLED 120Hz",
       "battery": "AC Powered"
     },
-    "image": "/images/products/lg-c4-65-oled.png"
+    "image": "/images/products/lg-c4-65-oled.webp"
   },
   {
     "id": "samsung-qn90d-55",
@@ -125,7 +125,7 @@
       "display": "55-inch 4K Neo QLED 144Hz",
       "battery": "AC Powered"
     },
-    "image": "/images/products/samsung-qn90d-55.png"
+    "image": "/images/products/samsung-qn90d-55.jpg"
   },
   {
     "id": "sony-bravia-a80l-65",
@@ -141,7 +141,7 @@
       "display": "65-inch 4K XR OLED 120Hz",
       "battery": "AC Powered"
     },
-    "image": "/images/products/sony-bravia-a80l-65.png"
+    "image": "/images/products/sony-bravia-a80l-65.webp"
   },
   {
     "id": "sony-wh-1000xm5",
@@ -157,7 +157,7 @@
       "display": "Over-Ear ANC",
       "battery": "Up to 30 hours"
     },
-    "image": "/images/products/sony-wh-1000xm5.png"
+    "image": "/images/products/sony-wh-1000xm5.jpg"
   },
   {
     "id": "airpods-pro-2-usbc",
@@ -173,7 +173,7 @@
       "display": "In-Ear ANC",
       "battery": "Up to 6 hours (30h with case)"
     },
-    "image": "/images/products/airpods-pro-2-usbc.png"
+    "image": "/images/products/airpods-pro-2-usbc.jpg"
   },
   {
     "id": "bose-qc-ultra-earbuds",
@@ -189,7 +189,7 @@
       "display": "In-Ear Spatial ANC",
       "battery": "Up to 6 hours (24h with case)"
     },
-    "image": "/images/products/bose-qc-ultra-earbuds.png"
+    "image": "/images/products/bose-qc-ultra-earbuds.jpg"
   },
   {
     "id": "apple-watch-ultra-2",
@@ -205,7 +205,7 @@
       "display": "49mm Always-On Retina LTPO OLED",
       "battery": "Up to 36 hours"
     },
-    "image": "/images/products/apple-watch-ultra-2.png"
+    "image": "/images/products/apple-watch-ultra-2.jpg"
   },
   {
     "id": "galaxy-watch-ultra",
@@ -221,7 +221,7 @@
       "display": "1.5-inch Super AMOLED",
       "battery": "Up to 60 hours"
     },
-    "image": "/images/products/galaxy-watch-ultra.png"
+    "image": "/images/products/galaxy-watch-ultra.jpg"
   },
   {
     "id": "garmin-fenix-8-47",
@@ -237,7 +237,7 @@
       "display": "1.4-inch AMOLED Sapphire",
       "battery": "Up to 16 days"
     },
-    "image": "/images/products/garmin-fenix-8-47.png"
+    "image": "/images/products/garmin-fenix-8-47.jpg"
   },
   {
     "id": "ipad-pro-13-m4",
@@ -253,7 +253,7 @@
       "display": "13-inch Ultra Retina XDR Tandem OLED",
       "battery": "Up to 10 hours"
     },
-    "image": "/images/products/ipad-pro-13-m4.png"
+    "image": "/images/products/ipad-pro-13-m4.webp"
   },
   {
     "id": "galaxy-tab-s9-ultra",
@@ -269,7 +269,7 @@
       "display": "14.6-inch Dynamic AMOLED 2X",
       "battery": "11200mAh"
     },
-    "image": "/images/products/galaxy-tab-s9-ultra.png"
+    "image": "/images/products/galaxy-tab-s9-ultra.jpg"
   },
   {
     "id": "xiaomi-pad-6s-pro",

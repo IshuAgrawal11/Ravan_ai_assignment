@@ -37,7 +37,15 @@ export function ProductDetailModal() {
           <X className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-2 text-xs font-semibold text-blue-700">
+        <div className="mb-4 flex h-56 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-white p-4">
+          <img
+            src={product.image}
+            alt={product.name}
+            className="h-full w-full object-contain"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#224099]">
           <span>{product.brand}</span>
           <span>•</span>
           <span>{product.category}</span>
@@ -108,7 +116,7 @@ export function ProductDetailModal() {
               setSelectedProductId(null);
               setCartOpen(true);
             }}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-[#224099] px-4 py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <ShoppingCart className="h-4 w-4" />
             Add to Cart

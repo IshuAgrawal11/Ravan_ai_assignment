@@ -10,3 +10,6 @@ agentscope_agent/.venv/
 **/__pycache__/
 *.pyc
 *.tsbuildinfo
+data/ecity.db
+data/ecity.db-wal
+data/ecity.db-shm

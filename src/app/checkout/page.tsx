@@ -16,13 +16,16 @@ export default function CheckoutPage() {
     Partial<Record<keyof DeliveryInfo, string>>
   >({});
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [orderId, setOrderId] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const subtotal = cart.reduce(
     (sum, item) => sum + item.product.priceAed * item.quantity,
     0
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = deliveryInfoSchema.safeParse(deliveryInfo);
     if (!parsed.success) {
@@ -38,24 +41,59 @@ export default function CheckoutPage() {
     }
 
     setErrors({});
-    setOrderPlaced(true);
-    clearCart();
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deliveryInfo: parsed.data,
+          items: cart.map(({ product, quantity }) => ({
+            productId: product.id,
+            quantity,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setSubmitError(
+          errData?.error || "Unable to place your order. Please try again."
+        );
+        return;
+      }
+      const data = (await res.json()) as { orderId?: string };
+      setOrderId(data.orderId || null);
+      setOrderPlaced(true);
+      clearCart();
+    } catch {
+      setSubmitError("Unable to reach the server. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (orderPlaced) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
         <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-600" />
-        <h1 className="mt-4 text-2xl font-bold text-slate-900">
+        <h1 className="mt-4 text-2xl font-bold text-[#121212]">
           Order Confirmed!
         </h1>
+        {orderId && (
+          <p className="mt-2 inline-block rounded bg-[#224099]/10 px-3 py-1 text-xs font-bold text-[#224099]">
+            Order ID: {orderId}
+          </p>
+        )}
         <p className="mt-2 text-sm text-slate-600">
           Thank you, {deliveryInfo.fullName}. Your Ecity UAE order will be
           delivered to {deliveryInfo.emirate}.
         </p>
         <Link
           href="/"
-          className="mt-6 inline-block rounded-xl bg-blue-700 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+          className="mt-6 inline-block rounded-md bg-[#224099] px-6 py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e]"
         >
           Continue Shopping
         </Link>
@@ -199,17 +237,25 @@ export default function CheckoutPage() {
             )}
           </div>
 
+          {submitError && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {submitError}
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={cart.length === 0}
-            className="w-full rounded-xl bg-blue-700 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+            disabled={cart.length === 0 || submitting}
+            className="w-full rounded-md bg-[#224099] py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            Place Order (AED {subtotal.toLocaleString()})
+            {submitting
+              ? "Saving Order..."
+              : `Place Order (AED ${subtotal.toLocaleString()})`}
           </button>
         </form>
 
-        <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
+        <aside className="h-fit rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-bold text-[#121212]">
             Order Summary
           </h2>
           {cart.length === 0 ? (
@@ -219,12 +265,19 @@ export default function CheckoutPage() {
               {cart.map(({ product, quantity }) => (
                 <li
                   key={product.id}
-                  className="flex items-center justify-between py-2.5"
+                  className="flex items-center justify-between gap-3 py-2.5"
                 >
-                  <span className="text-slate-700">
-                    {product.name} × {quantity}
-                  </span>
-                  <span className="font-semibold text-slate-900">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="h-11 w-11 shrink-0 rounded border border-slate-200 bg-white object-contain p-0.5"
+                    />
+                    <span className="truncate text-slate-700">
+                      {product.name} × {quantity}
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-bold text-[#e01b22]">
                     AED {(product.priceAed * quantity).toLocaleString()}
                   </span>
                 </li>

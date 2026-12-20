@@ -1,12 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #f3f3f3;
+  --foreground: #121212;
+  --ecity-blue: #224099;
+  --ecity-blue-dark: #1a2f6e;
+  --ecity-red: #e01b22;
+  --ecity-red-dark: #b9161c;
+  --ecity-footer: #242833;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-assistant), "Assistant", Arial, "Helvetica Neue", -apple-system, sans-serif;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: var(--font-montserrat), "Montserrat", Arial, sans-serif;
 }

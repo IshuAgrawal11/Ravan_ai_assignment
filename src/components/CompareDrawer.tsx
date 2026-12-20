@@ -80,10 +80,15 @@ export function CompareDrawer() {
                       <th key={p.id} className="min-w-[160px] py-3 px-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span className="text-xs font-medium text-blue-700">
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              className="mb-2 h-16 w-16 rounded-md border border-slate-200 bg-white object-contain p-1"
+                            />
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#224099]">
                               {p.brand}
                             </span>
-                            <p className="font-bold text-slate-900">{p.name}</p>
+                            <p className="font-bold text-[#121212]">{p.name}</p>
                           </div>
                           <button
                             type="button"

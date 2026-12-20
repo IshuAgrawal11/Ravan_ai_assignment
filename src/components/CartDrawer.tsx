@@ -58,14 +58,19 @@ export function CartDrawer() {
                   key={product.id}
                   className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-3.5"
                 >
+                  <img
+                    src={product.image}
+                    alt={product.name}
+                    className="h-14 w-14 shrink-0 rounded-md border border-slate-200 bg-white object-contain p-1"
+                  />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium text-blue-700">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#224099]">
                       {product.brand}
                     </p>
-                    <h3 className="truncate text-sm font-semibold text-slate-900">
+                    <h3 className="truncate text-sm font-semibold text-[#121212]">
                       {product.name}
                     </h3>
-                    <p className="mt-1 text-sm font-bold text-slate-900">
+                    <p className="mt-1 text-sm font-bold text-[#e01b22]">
                       AED {(product.priceAed * quantity).toLocaleString()}
                     </p>
                   </div>
@@ -117,7 +122,7 @@ export function CartDrawer() {
             <Link
               href="/checkout"
               onClick={() => setCartOpen(false)}
-              className="mt-4 block w-full rounded-xl bg-blue-700 py-3 text-center text-sm font-semibold text-white hover:bg-blue-800"
+              className="mt-4 block w-full rounded-md bg-[#224099] py-3 text-center text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e]"
             >
               Proceed to Checkout
             </Link>

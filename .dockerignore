@@ -5,4 +5,14 @@ node_modules
 .env.local
 .env.*.local
 *.log
+*.tsbuildinfo
 .DS_Store
+data/ecity.db
+data/ecity.db-wal
+data/ecity.db-shm
+agentscope_agent
+.agents
+AGENTS.md
+README.md
+.env.example
+scripts

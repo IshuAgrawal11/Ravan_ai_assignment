@@ -7,8 +7,10 @@ Portable e-commerce storefront clone inspired by [Ecity UAE](https://ecityuae.ae
 - **`agentscope_agent/`** — Authentic AgentScope 2.x FastAPI service:
   - `agent.py` — `Agent` (`ReActConfig`) with `GeminiChatModel` (`gemini-3.5-flash-lite`) + persistent session memory + neural Alexa-style speech via `GeminiTTSModel` (`gemini-3.8-flash-lite-tts`, voice `Kore`).
   - `tools.py` — AgentScope `FunctionTool`s (`search_products`, `get_product_details`, `compare_products`, `add_to_cart`, `remove_from_cart` with confirmation, `get_cart_summary`, `update_delivery_info`, `go_to_checkout`).
-  - `catalog.py` — Shared adapter backed by `data/products.json`.
+  - `catalog.py` — Shared SQLite adapter (`data/ecity.db`), auto-seeded from `data/products.json`.
   - `server.py` — `/health`, `/api/chat`, `/api/tts`, `/api/transcribe`, `/api/session/reset`.
+- **`src/app/api/products` & `src/app/api/orders`** — SQLite-backed catalog search and Zod-validated order persistence APIs (`src/lib/db.ts`).
+- **`scripts/seed-db.mjs`** — Standalone helper to seed or reset `data/ecity.db` from `data/products.json`.
 - **`src/app/api/nova-*`** — Thin server-side Next.js proxies (secrets never touch the browser).
 - **`src/components/VoiceAgentWidget.tsx`** — Alexa-style glowing orb, hands-free continuous listening with live captions, tap-to-interrupt barge-in, neural WAV audio playback, and Zod-validated storefront tool execution.
 

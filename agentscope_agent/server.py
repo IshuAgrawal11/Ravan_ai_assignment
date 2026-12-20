@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .agent import NovaVoiceService
+from .catalog import get_product_by_id
 from .config import (
     AGENTSCOPE_CHAT_MODEL,
     AGENTSCOPE_TTS_MODEL,
@@ -34,8 +35,11 @@ service = NovaVoiceService()
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=1000)
-    session_id: str = Field(default="default", max_length=64)
-    cart: list[dict[str, Any]] = Field(default_factory=list)
+    session_id: str = Field(
+        default="default",
+        pattern=r"^[a-zA-Z0-9_-]{4,64}$",
+    )
+    cart: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
     with_audio: bool = True
 
 
@@ -44,7 +48,10 @@ class TTSRequest(BaseModel):
 
 
 class ResetRequest(BaseModel):
-    session_id: str = Field(default="default", max_length=64)
+    session_id: str = Field(
+        default="default",
+        pattern=r"^[a-zA-Z0-9_-]{4,64}$",
+    )
 
 
 @app.get("/health")
@@ -64,10 +71,31 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Voice assistant is not configured.")
     try:
+        # Always look up authoritative product names/prices from SQLite to prevent
+        # prompt injection or price spoofing via client-supplied cart payloads.
+        safe_cart: list[dict[str, Any]] = []
+        for item in req.cart[:30]:
+            pid = str(item.get("id", "")).strip()
+            qty_raw = item.get("quantity", 1)
+            try:
+                qty = max(1, min(int(qty_raw), 20))
+            except (TypeError, ValueError):
+                continue
+            product = get_product_by_id(pid) if pid else None
+            if product:
+                safe_cart.append(
+                    {
+                        "id": product["id"],
+                        "name": product["name"],
+                        "priceAed": product["priceAed"],
+                        "quantity": qty,
+                    }
+                )
+
         session = service.get_session(req.session_id)
         reply_text, actions = await session.chat(
             user_text=req.message,
-            cart_snapshot=req.cart,
+            cart_snapshot=safe_cart,
         )
         audio_b64 = None
         audio_mime = None
@@ -81,7 +109,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
             "audioMimeType": audio_mime,
         }
     except Exception as exc:
-        logger.error("Chat turn failed: %s: %s", type(exc).__name__, exc)
+        logger.error("Chat turn failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=500,
             detail="Sorry, I ran into a quick hiccup. Could you try saying that again?",
@@ -109,7 +137,10 @@ async def transcribe(
         data = await audio.read()
         if len(data) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Audio clip too large.")
-        text = await service.transcribe_audio(data, audio.content_type or mime_type)
+        content_type = (audio.content_type or mime_type or "audio/webm").split(";")[0].strip()
+        if not content_type.startswith("audio/"):
+            raise HTTPException(status_code=400, detail="Invalid audio format.")
+        text = await service.transcribe_audio(data, content_type)
         return {"text": text}
     except HTTPException:
         raise

@@ -95,6 +95,8 @@ export function VoiceAgentWidget() {
   const [isRecordingFallback, setIsRecordingFallback] = useState(false);
 
   const voiceStateRef = useRef<VoiceState>("Idle");
+  const clientTokenRef = useRef<string | null>(null);
+  const tokenExpiresAtRef = useRef<number>(0);
   const sessionIdRef = useRef<string>("");
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -109,9 +111,31 @@ export function VoiceAgentWidget() {
     voiceStateRef.current = voiceState;
   }, [voiceState]);
 
-  useEffect(() => {
-    if (!sessionIdRef.current) {
-      sessionIdRef.current = `nova-${Math.random().toString(36).slice(2, 10)}`;
+  const ensureVoiceToken = useCallback(async (): Promise<string | null> => {
+    if (
+      clientTokenRef.current &&
+      Date.now() < tokenExpiresAtRef.current - 15_000
+    ) {
+      return clientTokenRef.current;
+    }
+    try {
+      const res = await fetch("/api/voice-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        clientToken?: string;
+        expiresAt?: number;
+        sessionId?: string;
+      };
+      if (!data.clientToken || !data.expiresAt) return null;
+      clientTokenRef.current = data.clientToken;
+      tokenExpiresAtRef.current = data.expiresAt;
+      if (data.sessionId) sessionIdRef.current = data.sessionId;
+      return data.clientToken;
+    } catch {
+      return null;
     }
   }, []);
 
@@ -351,18 +375,24 @@ export function VoiceAgentWidget() {
       // If no pre-synthesized audio was provided (e.g., initial greeting), fetch from AgentScope GeminiTTSModel
       if (!b64) {
         try {
-          const ttsRes = await fetch("/api/nova-tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text }),
-          });
-          if (ttsRes.ok) {
-            const ttsData = (await ttsRes.json()) as {
-              audioBase64?: string | null;
-              audioMimeType?: string | null;
-            };
-            b64 = ttsData.audioBase64 || null;
-            mime = ttsData.audioMimeType || "audio/wav";
+          const token = await ensureVoiceToken();
+          if (token) {
+            const ttsRes = await fetch("/api/nova-tts", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Voice-Token": token,
+              },
+              body: JSON.stringify({ text }),
+            });
+            if (ttsRes.ok) {
+              const ttsData = (await ttsRes.json()) as {
+                audioBase64?: string | null;
+                audioMimeType?: string | null;
+              };
+              b64 = ttsData.audioBase64 || null;
+              mime = ttsData.audioMimeType || "audio/wav";
+            }
           }
         } catch {
           b64 = null;
@@ -399,6 +429,7 @@ export function VoiceAgentWidget() {
     },
     [
       fallbackBrowserSpeak,
+      ensureVoiceToken,
       resumeListeningAfterSpeech,
       stopAudioPlayback,
       stopListening,
@@ -422,19 +453,27 @@ export function VoiceAgentWidget() {
       voiceStateRef.current = "Thinking";
 
       try {
+        const token = await ensureVoiceToken();
+        if (!token) {
+          const fallback = "Your voice session expired. Please tap Ask Nova to reconnect.";
+          appendTranscript("Nova", fallback);
+          await playNeuralAudio(fallback, null, null);
+          return;
+        }
+
         const cartSnapshot = useStore.getState().cart.map((item) => ({
           id: item.product.id,
-          name: item.product.name,
-          priceAed: item.product.priceAed,
           quantity: item.quantity,
         }));
 
         const res = await fetch("/api/nova-chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Voice-Token": token,
+          },
           body: JSON.stringify({
             message: text,
-            sessionId: sessionIdRef.current,
             cart: cartSnapshot,
             withAudio: true,
           }),
@@ -469,6 +508,7 @@ export function VoiceAgentWidget() {
     },
     [
       appendTranscript,
+      ensureVoiceToken,
       executeActions,
       playNeuralAudio,
       stopAudioPlayback,
@@ -492,41 +532,19 @@ export function VoiceAgentWidget() {
     setVoiceState("Connecting");
     voiceStateRef.current = "Connecting";
 
-    try {
-      const res = await fetch("/api/voice-session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-
-      if (!res.ok) {
-        setVoiceState("Idle");
-        voiceStateRef.current = "Idle";
-        setErrorMsg("Unable to start voice session. Please try again.");
-        return;
-      }
-
-      const data = (await res.json()) as {
-        clientToken?: string;
-        expiresAt?: number;
-      };
-
-      if (!data.clientToken || !data.expiresAt) {
-        setVoiceState("Idle");
-        voiceStateRef.current = "Idle";
-        setErrorMsg("Unable to start voice session.");
-        return;
-      }
-
-      setShowTranscript(true);
-      if (transcript.length === 0) {
-        appendTranscript("Nova", NOVA_GREETING);
-      }
-      await playNeuralAudio(NOVA_GREETING, null, null);
-    } catch {
+    const token = await ensureVoiceToken();
+    if (!token) {
       setVoiceState("Idle");
       voiceStateRef.current = "Idle";
-      setErrorMsg("Unable to start voice session.");
+      setErrorMsg("Unable to start voice session. Please try again.");
+      return;
     }
+
+    setShowTranscript(true);
+    if (transcript.length === 0) {
+      appendTranscript("Nova", NOVA_GREETING);
+    }
+    await playNeuralAudio(NOVA_GREETING, null, null);
   };
 
   const stopSession = () => {
@@ -548,16 +566,24 @@ export function VoiceAgentWidget() {
     setInterimText("");
     setErrorMsg(null);
     try {
-      await fetch("/api/nova-reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: sessionIdRef.current }),
-      });
+      const oldToken = clientTokenRef.current;
+      if (oldToken) {
+        await fetch("/api/nova-reset", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Voice-Token": oldToken,
+          },
+          body: JSON.stringify({}),
+        });
+      }
     } catch {
       // Ignore reset errors
     }
-    sessionIdRef.current = `nova-${Math.random().toString(36).slice(2, 10)}`;
+    clientTokenRef.current = null;
+    tokenExpiresAtRef.current = 0;
     if (voiceStateRef.current !== "Idle") {
+      await ensureVoiceToken();
       appendTranscript("Nova", NOVA_GREETING);
       await playNeuralAudio(NOVA_GREETING, null, null);
     }
@@ -619,8 +645,15 @@ export function VoiceAgentWidget() {
         setVoiceState("Thinking");
         voiceStateRef.current = "Thinking";
         try {
+          const token = await ensureVoiceToken();
+          if (!token) {
+            setVoiceState("Listening");
+            voiceStateRef.current = "Listening";
+            return;
+          }
           const r = await fetch("/api/nova-transcribe", {
             method: "POST",
+            headers: { "X-Voice-Token": token },
             body: form,
           });
           const d = (await r.json()) as { text?: string };

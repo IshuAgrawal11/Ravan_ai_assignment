@@ -1,7 +1,8 @@
 import productsData from "../../data/products.json";
 import type { Category, Product } from "@/types/product";
 
-const catalog: Product[] = productsData as Product[];
+// Synchronous snapshot seeded from SQLite/products.json; hydrated from /api/products (SQLite) on mount.
+let catalog: Product[] = productsData as Product[];
 
 export interface SearchProductsParams {
   query?: string;
@@ -11,9 +12,29 @@ export interface SearchProductsParams {
 
 /**
  * Adapter layer for catalog & store operations.
- * Swap these implementations with live Ecity UAE API calls in production.
+ * Backed by SQLite via /api/products (data/ecity.db).
  */
 export const storeAdapter = {
+  setProducts(products: Product[]): void {
+    if (Array.isArray(products) && products.length > 0) {
+      catalog = products;
+    }
+  },
+
+  async refreshFromDatabase(): Promise<Product[]> {
+    try {
+      const res = await fetch("/api/products", { cache: "no-store" });
+      if (!res.ok) return catalog;
+      const data = (await res.json()) as { products?: Product[] };
+      if (Array.isArray(data.products) && data.products.length > 0) {
+        catalog = data.products;
+      }
+    } catch {
+      // Keep cached snapshot if offline
+    }
+    return catalog;
+  },
+
   getAllProducts(): Product[] {
     return catalog;
   },
@@ -22,7 +43,11 @@ export const storeAdapter = {
     return catalog.find((p) => p.id === id);
   },
 
-  searchProducts({ query, category, maxPriceAed }: SearchProductsParams): Product[] {
+  searchProducts({
+    query,
+    category,
+    maxPriceAed,
+  }: SearchProductsParams): Product[] {
     const normalizedQuery = query?.trim().toLowerCase() ?? "";
 
     return catalog.filter((product) => {
