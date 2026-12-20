@@ -24,6 +24,15 @@ cp .env.example .env.local   # add your GEMINI_API_KEY
 
 Then open [http://localhost:3000](http://localhost:3000), click **Ask Nova**, and allow microphone access.
 
+### Run with Docker Compose
+
+```bash
+cp .env.example .env.local   # add your GEMINI_API_KEY, VOICE_API_KEY, SESSION_TOKEN_SECRET
+docker compose up --build
+```
+
+This builds and starts both services (Next.js on `http://localhost:3000` and AgentScope on `http://127.0.0.1:8000`) sharing the same SQLite volume (`ecity-data`). Use `docker compose down` to stop (or `docker compose down -v` to also reset the database volume).
+
 ## Environment Variables
 
 | Variable | Description | Default |
