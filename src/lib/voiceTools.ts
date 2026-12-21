@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CATEGORIES, UAE_EMIRATES } from "@/types/product";
+import { CATEGORIES, UAE_EMIRATES, deliveryInfoSchema } from "@/types/product";
 import { storeAdapter } from "@/lib/storeAdapter";
 import { useStore } from "@/store/useStore";
 
@@ -35,6 +35,11 @@ const updateDeliveryInfoSchema = z.object({
     .optional(),
   emirate: z.enum(UAE_EMIRATES).optional(),
   address: z.string().trim().min(5).max(200).optional(),
+  building: z.string().trim().min(1).max(100).optional(),
+});
+
+const placeOrderSchema = z.object({
+  confirmed: z.boolean().optional(),
 });
 
 export interface VoiceToolResult {
@@ -158,12 +163,13 @@ export const voiceTools = {
       };
     }
 
-    const { fullName, phone, emirate, address } = parsed.data;
+    const { fullName, phone, emirate, address, building } = parsed.data;
     useStore.getState().setDeliveryInfo({
       ...(fullName ? { fullName } : {}),
       ...(phone ? { mobile: phone } : {}),
       ...(emirate ? { emirate } : {}),
       ...(address ? { streetAddress: address } : {}),
+      ...(building ? { building } : {}),
     });
 
     if (navigate) {
@@ -174,5 +180,84 @@ export const voiceTools = {
       ok: true,
       message: "Updated your delivery details and opened checkout.",
     };
+  },
+
+  async place_order(rawArgs: unknown): Promise<VoiceToolResult> {
+    const parsed = placeOrderSchema.safeParse(rawArgs ?? {});
+    if (!parsed.success) {
+      return { ok: false, message: "Invalid order confirmation payload." };
+    }
+
+    const store = useStore.getState();
+    if (store.cart.length === 0) {
+      return {
+        ok: false,
+        message: "Your cart is empty. Please add an item before placing an order.",
+      };
+    }
+
+    const deliveryCheck = deliveryInfoSchema.safeParse(store.deliveryInfo);
+    if (!deliveryCheck.success) {
+      const missingFields = deliveryCheck.error.issues
+        .map((i) => i.path[0])
+        .filter((f): f is string => typeof f === "string");
+      const uniqueMissing = Array.from(new Set(missingFields)).join(", ");
+      return {
+        ok: false,
+        message: `Please provide valid delivery details before placing the order. Missing or invalid: ${uniqueMissing}.`,
+      };
+    }
+
+    const subtotal = store.cart.reduce(
+      (sum, item) => sum + item.product.priceAed * item.quantity,
+      0
+    );
+
+    if (!parsed.data.confirmed) {
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        message: `Please confirm: place order for ${store.cart.length} item(s) totaling AED ${subtotal} delivered to ${deliveryCheck.data.emirate}?`,
+      };
+    }
+
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deliveryInfo: deliveryCheck.data,
+          items: store.cart.map(({ product, quantity }) => ({
+            productId: product.id,
+            quantity,
+          })),
+        }),
+      });
+
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        orderId?: string;
+        totalAed?: number;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !body?.ok || !body.orderId) {
+        return {
+          ok: false,
+          message: body?.error || "Unable to place your order right now.",
+        };
+      }
+
+      store.clearCart();
+      return {
+        ok: true,
+        message: `Order ${body.orderId} confirmed! Total: AED ${body.totalAed ?? subtotal}.`,
+      };
+    } catch {
+      return {
+        ok: false,
+        message: "Unable to place your order right now. Please try again.",
+      };
+    }
   },
 };
