@@ -10,6 +10,9 @@ const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB cap enforced before forwarding
 
 export async function POST(request: NextRequest) {
+  if (process.env.ENABLE_LEGACY_AGENTSCOPE !== "true") {
+    return NextResponse.json({ error: "Endpoint disabled." }, { status: 410 });
+  }
   try {
     if (!isAllowedOrigin(request)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

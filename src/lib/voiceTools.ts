@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { CATEGORIES, UAE_EMIRATES, deliveryInfoSchema } from "@/types/product";
+import {
+  CATEGORIES,
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  UAE_EMIRATES,
+  deliveryInfoSchema,
+  type CardDraft,
+  type Product,
+} from "@/types/product";
 import { storeAdapter } from "@/lib/storeAdapter";
 import { useStore } from "@/store/useStore";
 
@@ -38,6 +46,25 @@ const updateDeliveryInfoSchema = z.object({
   building: z.string().trim().min(1).max(100).optional(),
 });
 
+const setPaymentMethodSchema = z.object({
+  method: z.enum(PAYMENT_METHODS),
+});
+
+const updateCardDraftSchema = z.object({
+  nameOnCard: z.string().trim().min(2).max(100).optional(),
+  cardNumber: z.string().trim().min(12).max(23).optional(),
+  expiry: z
+    .string()
+    .trim()
+    .regex(/^(0[1-9]|1[0-2])\/\d{2}$/, "Use MM/YY format")
+    .optional(),
+  cvv: z
+    .string()
+    .trim()
+    .regex(/^\d{3,4}$/, "CVV must be 3 or 4 digits")
+    .optional(),
+});
+
 const placeOrderSchema = z.object({
   confirmed: z.boolean().optional(),
 });
@@ -46,6 +73,222 @@ export interface VoiceToolResult {
   ok: boolean;
   message: string;
   requiresConfirmation?: boolean;
+  orderId?: string;
+  totalAed?: number;
+  data?: Record<string, unknown>;
+}
+
+const DELIVERY_REQUIRED_FIELDS = [
+  "fullName",
+  "mobile",
+  "emirate",
+  "streetAddress",
+  "building",
+] as const;
+
+export function getMissingDeliveryFields(): string[] {
+  const { deliveryInfo } = useStore.getState();
+  const parsed = deliveryInfoSchema.safeParse(deliveryInfo);
+  if (parsed.success) return [];
+  const missing = new Set<string>();
+  for (const issue of parsed.error.issues) {
+    const field = issue.path[0];
+    if (
+      typeof field === "string" &&
+      (DELIVERY_REQUIRED_FIELDS as readonly string[]).includes(field)
+    ) {
+      missing.add(field);
+    }
+  }
+  return Array.from(missing);
+}
+
+export function getCardFieldsStatus(cardDraft: CardDraft) {
+  const digitsOnly = cardDraft.cardNumber.replace(/\D/g, "");
+  const cardFieldsFilled = {
+    hasNameOnCard: cardDraft.nameOnCard.trim().length >= 2,
+    hasCardNumber: digitsOnly.length >= 13 && digitsOnly.length <= 19,
+    hasExpiry: /^(0[1-9]|1[0-2])\/\d{2}$/.test(cardDraft.expiry.trim()),
+    hasCvv: /^\d{3,4}$/.test(cardDraft.cvv.trim()),
+  };
+  const missingCardFields: string[] = [];
+  if (!cardFieldsFilled.hasNameOnCard) missingCardFields.push("nameOnCard");
+  if (!cardFieldsFilled.hasCardNumber) missingCardFields.push("cardNumber");
+  if (!cardFieldsFilled.hasExpiry) missingCardFields.push("expiry");
+  if (!cardFieldsFilled.hasCvv) missingCardFields.push("cvv");
+
+  return { cardFieldsFilled, missingCardFields };
+}
+
+export function getCardLast4(cardDraft: CardDraft): string | undefined {
+  const digitsOnly = cardDraft.cardNumber.replace(/\D/g, "");
+  return digitsOnly.length >= 4 ? digitsOnly.slice(-4) : undefined;
+}
+
+export function getCrossSellSuggestions(product: Product): Product[] {
+  const inCartIds = new Set(useStore.getState().cart.map((c) => c.product.id));
+  const preferredIdsByCategory: Record<Product["category"], string[]> = {
+    Laptops: ["sony-wh-1000xm5", "airpods-pro-2-usbc", "ipad-pro-13-m4"],
+    Smartphones: ["airpods-pro-2-usbc", "apple-watch-ultra-2", "sony-wh-1000xm5"],
+    "Smart TVs": ["sony-wh-1000xm5", "bose-qc-ultra-earbuds", "airpods-pro-2-usbc"],
+    Audio: ["apple-watch-ultra-2", "ipad-pro-13-m4", "macbook-pro-14-m4"],
+    Smartwatches: ["airpods-pro-2-usbc", "iphone-16-pro-256", "sony-wh-1000xm5"],
+    Tablets: ["airpods-pro-2-usbc", "sony-wh-1000xm5", "apple-watch-ultra-2"],
+  };
+
+  const candidates = preferredIdsByCategory[product.category] ?? [];
+  const results: Product[] = [];
+  for (const id of candidates) {
+    if (inCartIds.has(id) || id === product.id) continue;
+    const found = storeAdapter.getProductById(id);
+    if (found && found.inStock) results.push(found);
+    if (results.length >= 2) break;
+  }
+
+  // Fallback to any other in-stock item from a different category
+  if (results.length < 2) {
+    for (const p of storeAdapter.getAllProducts()) {
+      if (
+        p.inStock &&
+        p.id !== product.id &&
+        !inCartIds.has(p.id) &&
+        p.category !== product.category &&
+        !results.some((r) => r.id === p.id)
+      ) {
+        results.push(p);
+        if (results.length >= 2) break;
+      }
+    }
+  }
+  return results;
+}
+
+/**
+ * Shared order submission helper used by both `/payment` manual button
+ * and Nova's `place_order` tool. NEVER sends raw card number or CVV.
+ */
+export async function submitOrderFromStore(): Promise<VoiceToolResult> {
+  const store = useStore.getState();
+  if (store.cart.length === 0) {
+    return {
+      ok: false,
+      message: "Your cart is empty. Please add an item before placing an order.",
+    };
+  }
+
+  const parsedDelivery = deliveryInfoSchema.safeParse(store.deliveryInfo);
+  if (!parsedDelivery.success) {
+    const missing = getMissingDeliveryFields();
+    return {
+      ok: false,
+      message: `Missing or invalid delivery fields: ${missing.join(", ")}.`,
+    };
+  }
+
+  const paymentMethod = store.paymentMethod;
+  let cardLast4: string | undefined;
+  if (paymentMethod === "CARD") {
+    const { missingCardFields } = getCardFieldsStatus(store.cardDraft);
+    if (missingCardFields.length > 0) {
+      return {
+        ok: false,
+        message: `Missing or invalid card fields: ${missingCardFields.join(", ")}.`,
+      };
+    }
+    cardLast4 = getCardLast4(store.cardDraft);
+  }
+
+  const subtotal = store.cart.reduce(
+    (sum, item) => sum + item.product.priceAed * item.quantity,
+    0
+  );
+
+  try {
+    const res = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        deliveryInfo: { ...parsedDelivery.data, paymentMethod },
+        paymentMethod,
+        ...(cardLast4 ? { cardLast4 } : {}),
+        items: store.cart.map(({ product, quantity }) => ({
+          productId: product.id,
+          quantity,
+        })),
+      }),
+    });
+
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      orderId?: string;
+      totalAed?: number;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !body?.ok || !body.orderId) {
+      return {
+        ok: false,
+        message: body?.error || "Unable to place your order right now.",
+      };
+    }
+
+    const finalTotal = body.totalAed ?? subtotal;
+    store.setLastOrder(body.orderId, finalTotal);
+    store.clearCart();
+    store.resetCardDraft();
+
+    return {
+      ok: true,
+      orderId: body.orderId,
+      totalAed: finalTotal,
+      message: `Thank you for shopping with Ecity! Your order ID is ${body.orderId}.`,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: "Unable to place your order right now. Please try again.",
+    };
+  }
+}
+
+export function buildCompactUiStateSnapshot(currentPath: string) {
+  const state = useStore.getState();
+  const totalAed = state.cart.reduce(
+    (sum, item) => sum + item.product.priceAed * item.quantity,
+    0
+  );
+  const missingDeliveryFields = getMissingDeliveryFields();
+  const { cardFieldsFilled, missingCardFields } = getCardFieldsStatus(
+    state.cardDraft
+  );
+  const readyToConfirm =
+    state.cart.length > 0 &&
+    missingDeliveryFields.length === 0 &&
+    (state.paymentMethod !== "CARD" || missingCardFields.length === 0);
+
+  return {
+    currentPath,
+    cartCount: state.cart.reduce((sum, i) => sum + i.quantity, 0),
+    cartItems: state.cart.map((i) => ({
+      id: i.product.id,
+      name: i.product.name,
+      quantity: i.quantity,
+      priceAed: i.product.priceAed,
+    })),
+    totalAed,
+    deliveryInfo: {
+      fullName: state.deliveryInfo.fullName,
+      mobile: state.deliveryInfo.mobile,
+      emirate: state.deliveryInfo.emirate,
+      streetAddress: state.deliveryInfo.streetAddress,
+      building: state.deliveryInfo.building,
+    },
+    missingDeliveryFields,
+    paymentMethod: state.paymentMethod,
+    cardFieldsFilled,
+    missingCardFields: state.paymentMethod === "CARD" ? missingCardFields : [],
+    readyToConfirm,
+  };
 }
 
 export const voiceTools = {
@@ -71,9 +314,20 @@ export const voiceTools = {
       document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
     }
 
+    const summary = results
+      .slice(0, 5)
+      .map(
+        (p) =>
+          `${p.name} (id=${p.id}, AED ${p.priceAed}, ${p.inStock ? "in stock" : "out of stock"})`
+      )
+      .join("; ");
+
     return {
       ok: true,
-      message: `Found ${results.length} matching product${results.length === 1 ? "" : "s"}.`,
+      message:
+        results.length === 0
+          ? "No products matched those filters."
+          : `Found ${results.length} matching product(s): ${summary}`,
     };
   },
 
@@ -83,21 +337,28 @@ export const voiceTools = {
       return { ok: false, message: "Please provide 2 to 3 valid product IDs." };
     }
 
-    const validIds = parsed.data.productIds.filter((id) =>
-      Boolean(storeAdapter.getProductById(id))
-    );
+    const validProducts = parsed.data.productIds
+      .map((id) => storeAdapter.getProductById(id))
+      .filter((p): p is Product => Boolean(p));
 
-    if (validIds.length < 2) {
+    if (validProducts.length < 2) {
       return { ok: false, message: "At least 2 valid catalog products are required." };
     }
 
     const store = useStore.getState();
-    store.setComparisonIds(validIds);
+    store.setComparisonIds(validProducts.map((p) => p.id));
     store.setCompareOpen(true);
+
+    const summary = validProducts
+      .map(
+        (p) =>
+          `${p.name}: AED ${p.priceAed}, ${p.specs.ram}, ${p.specs.storage}, ${p.specs.display}, ${p.specs.battery}`
+      )
+      .join(" vs ");
 
     return {
       ok: true,
-      message: `Opened side-by-side comparison for ${validIds.length} products.`,
+      message: `Opened side-by-side comparison: ${summary}`,
     };
   },
 
@@ -119,9 +380,18 @@ export const voiceTools = {
     store.addToCart(product, parsed.data.quantity);
     store.setCartOpen(true);
 
+    // Stay on current page — NEVER navigate to /checkout here!
+    const suggestions = getCrossSellSuggestions(product);
+    const suggestionText =
+      suggestions.length > 0
+        ? ` Recommend one or two complementary items: ${suggestions
+            .map((s) => `${s.name} (id=${s.id}, AED ${s.priceAed})`)
+            .join(" or ")}. Ask: "Would you like to add anything else, or shall we head to checkout?"`
+        : ` Ask: "Would you like to add anything else, or shall we head to checkout?"`;
+
     return {
       ok: true,
-      message: `Added ${parsed.data.quantity} × ${product.name} to your cart.`,
+      message: `Added ${parsed.data.quantity} × ${product.name} to the cart and opened the cart drawer. STAY on the current page.${suggestionText}`,
     };
   },
 
@@ -140,7 +410,7 @@ export const voiceTools = {
       return {
         ok: false,
         requiresConfirmation: true,
-        message: `Please confirm: would you like me to remove ${product.name} from your cart?`,
+        message: `CONFIRMATION_REQUIRED: Please confirm removing ${product.name} from your cart.`,
       };
     }
 
@@ -151,15 +421,25 @@ export const voiceTools = {
     };
   },
 
-  update_delivery_info(
-    rawArgs: unknown,
-    navigate?: (path: string) => void
-  ): VoiceToolResult {
+  get_checkout_status(currentPath?: string): VoiceToolResult {
+    const snapshot = buildCompactUiStateSnapshot(
+      currentPath ??
+        (typeof window !== "undefined" ? window.location.pathname : "/")
+    );
+    return {
+      ok: true,
+      message: JSON.stringify(snapshot),
+      data: snapshot,
+    };
+  },
+
+  update_delivery_info(rawArgs: unknown): VoiceToolResult {
     const parsed = updateDeliveryInfoSchema.safeParse(rawArgs);
     if (!parsed.success) {
+      const missing = getMissingDeliveryFields();
       return {
         ok: false,
-        message: "Please provide valid UAE delivery details (e.g., +971 50 123 4567).",
+        message: `Invalid UAE delivery field format. Use +971 5X XXX XXXX for phone. Missing/invalid fields: ${missing.join(", ")}.`,
       };
     }
 
@@ -172,17 +452,113 @@ export const voiceTools = {
       ...(building ? { building } : {}),
     });
 
-    if (navigate) {
-      navigate("/checkout");
+    const missingDeliveryFields = getMissingDeliveryFields();
+    if (missingDeliveryFields.length > 0) {
+      return {
+        ok: true,
+        message: `Saved delivery details. Still missing mandatory fields: ${missingDeliveryFields.join(", ")}. Ask specifically for these before proceeding to payment.`,
+        data: { missingDeliveryFields },
+      };
     }
 
     return {
       ok: true,
-      message: "Updated your delivery details and opened checkout.",
+      message:
+        "All 5 mandatory delivery fields are valid and saved. You may now call go_to_payment.",
+      data: { missingDeliveryFields: [] },
     };
   },
 
-  async place_order(rawArgs: unknown): Promise<VoiceToolResult> {
+  go_to_payment(navigate?: (path: string) => void): VoiceToolResult {
+    const missing = getMissingDeliveryFields();
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        message: `Cannot go to payment yet. Missing or invalid mandatory delivery fields: ${missing.join(", ")}. Contact number (+971) and full address are required.`,
+        data: { missingDeliveryFields: missing },
+      };
+    }
+
+    if (navigate) {
+      navigate("/payment");
+    }
+
+    return {
+      ok: true,
+      message:
+        "Opened the payment page. Ask the shopper which payment method they prefer: Credit/Debit Card, Cash on Delivery, Apple Pay, or Tabby/Tamara.",
+    };
+  },
+
+  set_payment_method(rawArgs: unknown): VoiceToolResult {
+    const parsed = setPaymentMethodSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: "Invalid payment method. Choose COD, CARD, APPLE_PAY, or TABBY.",
+      };
+    }
+
+    useStore.getState().setPaymentMethod(parsed.data.method);
+    const label = PAYMENT_METHOD_LABELS[parsed.data.method];
+
+    if (parsed.data.method === "CARD") {
+      const { missingCardFields } = getCardFieldsStatus(
+        useStore.getState().cardDraft
+      );
+      if (missingCardFields.length > 0) {
+        return {
+          ok: true,
+          message: `Selected ${label}. Ask for missing card fields: ${missingCardFields.join(", ")} (or let them type directly into the masked form).`,
+          data: { missingCardFields },
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      message: `Selected ${label}. All required payment details are ready — read the order summary and call place_order(confirmed=false) to confirm.`,
+    };
+  },
+
+  update_card_draft(rawArgs: unknown): VoiceToolResult {
+    const parsed = updateCardDraftSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message:
+          "Invalid card field format. Provide valid expiry (MM/YY), 3–4 digit CVV, card number, or name on card.",
+      };
+    }
+
+    const { nameOnCard, cardNumber, expiry, cvv } = parsed.data;
+    const store = useStore.getState();
+    store.setPaymentMethod("CARD");
+    store.setCardDraft({
+      ...(nameOnCard ? { nameOnCard } : {}),
+      ...(cardNumber ? { cardNumber } : {}),
+      ...(expiry ? { expiry } : {}),
+      ...(cvv ? { cvv } : {}),
+    });
+
+    // SECURITY: NEVER echo raw card digits or CVV back to the LLM — booleans only!
+    const { cardFieldsFilled, missingCardFields } = getCardFieldsStatus(
+      useStore.getState().cardDraft
+    );
+    return {
+      ok: true,
+      message:
+        missingCardFields.length === 0
+          ? "All card fields are filled securely in the browser. Read the order summary and ask for verbal confirmation before calling place_order(confirmed=true)."
+          : `Card draft updated securely. Still missing: ${missingCardFields.join(", ")}.`,
+      data: { cardFieldsFilled, missingCardFields },
+    };
+  },
+
+  async place_order(
+    rawArgs: unknown,
+    navigate?: (path: string) => void
+  ): Promise<VoiceToolResult> {
     const parsed = placeOrderSchema.safeParse(rawArgs ?? {});
     if (!parsed.success) {
       return { ok: false, message: "Invalid order confirmation payload." };
@@ -196,68 +572,43 @@ export const voiceTools = {
       };
     }
 
-    const deliveryCheck = deliveryInfoSchema.safeParse(store.deliveryInfo);
-    if (!deliveryCheck.success) {
-      const missingFields = deliveryCheck.error.issues
-        .map((i) => i.path[0])
-        .filter((f): f is string => typeof f === "string");
-      const uniqueMissing = Array.from(new Set(missingFields)).join(", ");
+    const missingDelivery = getMissingDeliveryFields();
+    if (missingDelivery.length > 0) {
       return {
         ok: false,
-        message: `Please provide valid delivery details before placing the order. Missing or invalid: ${uniqueMissing}.`,
+        message: `Cannot place order yet. Missing delivery fields: ${missingDelivery.join(", ")}.`,
       };
+    }
+
+    if (store.paymentMethod === "CARD") {
+      const { missingCardFields } = getCardFieldsStatus(store.cardDraft);
+      if (missingCardFields.length > 0) {
+        return {
+          ok: false,
+          message: `Cannot place order yet. Missing card fields: ${missingCardFields.join(", ")}.`,
+        };
+      }
     }
 
     const subtotal = store.cart.reduce(
       (sum, item) => sum + item.product.priceAed * item.quantity,
       0
     );
+    const itemCount = store.cart.reduce((sum, i) => sum + i.quantity, 0);
+    const methodLabel = PAYMENT_METHOD_LABELS[store.paymentMethod];
 
     if (!parsed.data.confirmed) {
       return {
         ok: false,
         requiresConfirmation: true,
-        message: `Please confirm: place order for ${store.cart.length} item(s) totaling AED ${subtotal} delivered to ${deliveryCheck.data.emirate}?`,
+        message: `CONFIRMATION_REQUIRED: Summary — ${itemCount} item(s), AED ${subtotal}, delivered to ${store.deliveryInfo.emirate}, paying via ${methodLabel}. Ask: "Would you like me to confirm and place your order now?"`,
       };
     }
 
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deliveryInfo: deliveryCheck.data,
-          items: store.cart.map(({ product, quantity }) => ({
-            productId: product.id,
-            quantity,
-          })),
-        }),
-      });
-
-      const body = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        orderId?: string;
-        totalAed?: number;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !body?.ok || !body.orderId) {
-        return {
-          ok: false,
-          message: body?.error || "Unable to place your order right now.",
-        };
-      }
-
-      store.clearCart();
-      return {
-        ok: true,
-        message: `Order ${body.orderId} confirmed! Total: AED ${body.totalAed ?? subtotal}.`,
-      };
-    } catch {
-      return {
-        ok: false,
-        message: "Unable to place your order right now. Please try again.",
-      };
+    const result = await submitOrderFromStore();
+    if (result.ok && navigate) {
+      navigate("/payment");
     }
+    return result;
   },
 };

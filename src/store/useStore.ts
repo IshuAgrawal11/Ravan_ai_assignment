@@ -1,12 +1,30 @@
 "use client";
 
 import { create } from "zustand";
-import type { CartItem, Category, DeliveryInfo, Product } from "@/types/product";
+import type {
+  CardDraft,
+  CartItem,
+  Category,
+  DeliveryInfo,
+  PaymentMethod,
+  Product,
+} from "@/types/product";
+
+const EMPTY_CARD_DRAFT: CardDraft = {
+  nameOnCard: "",
+  cardNumber: "",
+  expiry: "",
+  cvv: "",
+};
 
 interface StoreState {
   cart: CartItem[];
   comparisonIds: string[];
   deliveryInfo: DeliveryInfo;
+  paymentMethod: PaymentMethod;
+  cardDraft: CardDraft;
+  lastOrderId: string | null;
+  lastOrderTotalAed: number | null;
   selectedCategory: Category | "All";
   searchQuery: string;
   isCartOpen: boolean;
@@ -29,6 +47,10 @@ interface StoreState {
   clearComparison: () => void;
 
   setDeliveryInfo: (info: Partial<DeliveryInfo>) => void;
+  setPaymentMethod: (method: PaymentMethod) => void;
+  setCardDraft: (draft: Partial<CardDraft>) => void;
+  resetCardDraft: () => void;
+  setLastOrder: (orderId: string | null, totalAed: number | null) => void;
 }
 
 export const useStore = create<StoreState>((set) => ({
@@ -40,7 +62,12 @@ export const useStore = create<StoreState>((set) => ({
     emirate: "Dubai",
     streetAddress: "",
     building: "",
+    paymentMethod: "COD",
   },
+  paymentMethod: "COD",
+  cardDraft: { ...EMPTY_CARD_DRAFT },
+  lastOrderId: null,
+  lastOrderTotalAed: null,
   selectedCategory: "All",
   searchQuery: "",
   isCartOpen: false,
@@ -111,4 +138,20 @@ export const useStore = create<StoreState>((set) => ({
     set((state) => ({
       deliveryInfo: { ...state.deliveryInfo, ...info },
     })),
+
+  setPaymentMethod: (paymentMethod) =>
+    set((state) => ({
+      paymentMethod,
+      deliveryInfo: { ...state.deliveryInfo, paymentMethod },
+    })),
+
+  setCardDraft: (draft) =>
+    set((state) => ({
+      cardDraft: { ...state.cardDraft, ...draft },
+    })),
+
+  resetCardDraft: () => set({ cardDraft: { ...EMPTY_CARD_DRAFT } }),
+
+  setLastOrder: (lastOrderId, lastOrderTotalAed) =>
+    set({ lastOrderId, lastOrderTotalAed }),
 }));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Room,
   RoomEvent,
@@ -23,7 +23,12 @@ import {
   RotateCcw,
   Volume2,
 } from "lucide-react";
-import { voiceTools, type VoiceToolResult } from "@/lib/voiceTools";
+import {
+  buildCompactUiStateSnapshot,
+  voiceTools,
+  type VoiceToolResult,
+} from "@/lib/voiceTools";
+import { useStore } from "@/store/useStore";
 
 type VoiceState =
   | "Idle"
@@ -45,7 +50,11 @@ const CLIENT_TOOL_NAMES = [
   "add_to_cart",
   "remove_from_cart",
   "update_delivery_info",
+  "get_checkout_status",
   "go_to_checkout",
+  "go_to_payment",
+  "set_payment_method",
+  "update_card_draft",
   "place_order",
 ] as const;
 
@@ -87,8 +96,21 @@ function normalizeToolArgs(
         address: obj.address ?? obj.streetAddress ?? obj.street_address,
         building: obj.building ?? obj.apartment,
       };
+    case "get_checkout_status":
     case "go_to_checkout":
+    case "go_to_payment":
       return {};
+    case "set_payment_method":
+      return {
+        method: obj.method ?? obj.paymentMethod ?? obj.payment_method,
+      };
+    case "update_card_draft":
+      return {
+        nameOnCard: obj.nameOnCard ?? obj.name_on_card,
+        cardNumber: obj.cardNumber ?? obj.card_number,
+        expiry: obj.expiry,
+        cvv: obj.cvv,
+      };
     case "place_order":
       return {
         confirmed: obj.confirmed,
@@ -96,12 +118,169 @@ function normalizeToolArgs(
   }
 }
 
+interface NovaAvatarProps {
+  state: VoiceState;
+  mouthOpen: number;
+  blinking: boolean;
+  size?: number;
+}
+
+function NovaAvatar({ state, mouthOpen, blinking, size = 36 }: NovaAvatarProps) {
+  const isActuallyTalking = mouthOpen > 0.04;
+  const isSpeaking = state === "Speaking" || isActuallyTalking;
+  const isListening = state === "Listening" && !isActuallyTalking;
+  const isThinking = (state === "Thinking" || state === "Connecting") && !isActuallyTalking;
+  const isMuted = state === "Muted" && !isActuallyTalking;
+
+  const ringClass = isSpeaking
+    ? "ring-2 ring-cyan-300/90 shadow-md shadow-cyan-400/50"
+    : isListening
+    ? "ring-2 ring-cyan-400/80 animate-pulse"
+    : isThinking
+    ? "ring-2 ring-violet-400/80 animate-pulse"
+    : isMuted
+    ? "ring-2 ring-amber-400/80"
+    : "ring-1 ring-white/30";
+
+  // Smooth mouth openness driven directly by live AnalyserNode amplitude (0..1)
+  const clamped = Math.max(0, Math.min(1, isSpeaking ? mouthOpen : 0));
+  const mouthRx = 4.2 + clamped * 2.6;
+  const mouthRy = isSpeaking ? 1.1 + clamped * 4.8 : 1.0;
+
+  // Eye height for subtle natural blinking and calm muted state
+  const eyeRy = blinking ? 0.45 : isMuted ? 1.1 : 2.1;
+  const eyeY = isThinking ? 15.2 : 16;
+
+  // Expressive glow accent color
+  const accentColor = isMuted
+    ? "#fbbf24"
+    : isThinking
+    ? "#c4b5fd"
+    : isSpeaking
+    ? "#67e8f9"
+    : "#38bdf8";
+
+  return (
+    <div
+      className={`relative shrink-0 overflow-hidden rounded-full bg-gradient-to-br from-slate-900 via-blue-800 to-cyan-600 transition-shadow duration-150 ${ringClass}`}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg
+        viewBox="0 0 40 40"
+        width={size}
+        height={size}
+        className="block h-full w-full"
+      >
+        <defs>
+          <radialGradient id="nova-face-glow" cx="50%" cy="40%" r="55%">
+            <stop offset="0%" stopColor={accentColor} stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Ambient glow */}
+        <circle cx="20" cy="20" r="19" fill="url(#nova-face-glow)" />
+
+        {/* Subtle AI headset / ear arcs */}
+        <path
+          d="M 8 20 A 12 12 0 0 1 32 20"
+          fill="none"
+          stroke={accentColor}
+          strokeOpacity="0.55"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        <rect x="6.5" y="18" width="2.4" height="5.5" rx="1.2" fill={accentColor} opacity="0.8" />
+        <rect x="31.1" y="18" width="2.4" height="5.5" rx="1.2" fill={accentColor} opacity="0.8" />
+
+        {/* Stylized visor/face */}
+        <rect
+          x="10"
+          y="10.5"
+          width="20"
+          height="19"
+          rx="8.5"
+          fill="#0f172a"
+          stroke={accentColor}
+          strokeOpacity="0.65"
+          strokeWidth="1.2"
+        />
+
+        {/* Eyes */}
+        <ellipse
+          cx="15.5"
+          cy={eyeY}
+          rx="2.1"
+          ry={eyeRy}
+          fill="#e0f2fe"
+        />
+        <ellipse
+          cx="24.5"
+          cy={eyeY}
+          rx="2.1"
+          ry={eyeRy}
+          fill="#e0f2fe"
+        />
+
+        {/* Real-time lip-sync mouth */}
+        {isSpeaking ? (
+          <ellipse
+            cx="20"
+            cy="24.2"
+            rx={mouthRx}
+            ry={mouthRy}
+            fill={accentColor}
+          />
+        ) : isListening ? (
+          <path
+            d="M 15.5 23.6 Q 20 26.2 24.5 23.6"
+            fill="none"
+            stroke="#bae6fd"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        ) : isThinking ? (
+          <g fill="#c4b5fd">
+            <circle cx="16.5" cy="24" r="1.1" />
+            <circle cx="20" cy="24" r="1.1" />
+            <circle cx="23.5" cy="24" r="1.1" />
+          </g>
+        ) : isMuted ? (
+          <line
+            x1="16"
+            y1="24"
+            x2="24"
+            y2="24"
+            stroke="#fcd34d"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        ) : (
+          <path
+            d="M 16 23.5 Q 20 25.4 24 23.5"
+            fill="none"
+            stroke="#e0f2fe"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            opacity="0.9"
+          />
+        )}
+      </svg>
+    </div>
+  );
+}
+
 export function VoiceAgentWidget() {
   const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname || "/");
   const [voiceState, setVoiceState] = useState<VoiceState>("Idle");
   const [showTranscript, setShowTranscript] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mouthOpen, setMouthOpen] = useState(0);
+  const [isBlinking, setIsBlinking] = useState(false);
 
   const roomRef = useRef<Room | null>(null);
   const audioContainerRef = useRef<HTMLDivElement | null>(null);
@@ -110,9 +289,182 @@ export function VoiceAgentWidget() {
   const isConnectingRef = useRef(false);
   const seenSegmentsRef = useRef<Map<string, number>>(new Map());
 
+  // Web Audio lip-sync analyzer refs
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const smoothMouthRef = useRef(0);
+
+  // Subtle natural blinking loop
+  useEffect(() => {
+    let blinkTimeout: ReturnType<typeof setTimeout> | null = null;
+    let openTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleBlink = () => {
+      const delay = 2800 + Math.random() * 2800;
+      blinkTimeout = setTimeout(() => {
+        setIsBlinking(true);
+        openTimeout = setTimeout(() => {
+          setIsBlinking(false);
+          scheduleBlink();
+        }, 120);
+      }, delay);
+    };
+
+    scheduleBlink();
+    return () => {
+      if (blinkTimeout) clearTimeout(blinkTimeout);
+      if (openTimeout) clearTimeout(openTimeout);
+    };
+  }, []);
+
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [transcript]);
+
+  useEffect(() => {
+    pathnameRef.current = pathname || "/";
+  }, [pathname]);
+
+  const publishLiveUiState = useCallback((pathOverride?: string) => {
+    const room = roomRef.current;
+    if (!room || room.state !== "connected") return;
+    try {
+      const snapshot = buildCompactUiStateSnapshot(
+        pathOverride ?? pathnameRef.current
+      );
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({ type: "ui_state_sync", state: snapshot })
+      );
+      void room.localParticipant
+        .publishData(bytes, { reliable: true, topic: "ecity_ui_state" })
+        .catch(() => {});
+    } catch {
+      // Ignore transient publish errors
+    }
+  }, []);
+
+  // Push route changes immediately while connected
+  useEffect(() => {
+    publishLiveUiState(pathname || "/");
+  }, [pathname, publishLiveUiState]);
+
+  // Push form/cart/payment edits (debounced 300ms) while connected
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = useStore.subscribe(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        publishLiveUiState();
+      }, 300);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [publishLiveUiState]);
+
+  const stopLipSync = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+      sourceNodeRef.current = null;
+    }
+    if (analyserRef.current) {
+      try {
+        analyserRef.current.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+      analyserRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx.state !== "closed") {
+        void ctx.close().catch(() => {});
+      }
+    }
+    smoothMouthRef.current = 0;
+    setMouthOpen(0);
+  }, []);
+
+  const startLipSync = useCallback(
+    (mediaStreamTrack: MediaStreamTrack) => {
+      stopLipSync();
+      if (typeof window === "undefined") return;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+
+      try {
+        const ctx = audioCtxRef.current ?? new AudioCtx();
+        const stream = new MediaStream([mediaStreamTrack]);
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.4;
+        source.connect(analyser);
+
+        audioCtxRef.current = ctx;
+        sourceNodeRef.current = source;
+        analyserRef.current = analyser;
+
+        if (ctx.state === "suspended") {
+          void ctx.resume().catch(() => {});
+        }
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          const currentAnalyser = analyserRef.current;
+          if (!currentAnalyser) return;
+          currentAnalyser.getByteFrequencyData(dataArray);
+
+          // Focus on speech frequency bins (low-mid range) for crisp lip-sync
+          let sum = 0;
+          const bins = Math.min(32, dataArray.length);
+          for (let i = 1; i < bins; i += 1) {
+            sum += dataArray[i] ?? 0;
+          }
+          const avg = bins > 1 ? sum / (bins - 1) : 0;
+          const normalized = Math.min(1, Math.max(0, (avg - 6) / 72));
+
+          // Fast attack, smooth release for syllable-accurate mouth motion
+          const prev = smoothMouthRef.current;
+          const lerp = normalized > prev ? 0.55 : 0.24;
+          const next = prev + (normalized - prev) * lerp;
+          smoothMouthRef.current = next;
+          setMouthOpen(next);
+
+          // Keep state badge in sync with actual live audio energy (unless muted)
+          if (!isMutedRef.current) {
+            if (next > 0.06) {
+              setVoiceState((cur) => (cur === "Speaking" ? cur : "Speaking"));
+            } else if (next < 0.025) {
+              setVoiceState((cur) => (cur === "Speaking" ? "Listening" : cur));
+            }
+          }
+
+          rafRef.current = requestAnimationFrame(tick);
+        };
+
+        rafRef.current = requestAnimationFrame(tick);
+      } catch {
+        // Fallback silently if Web Audio isn't available
+      }
+    },
+    [stopLipSync]
+  );
 
   const upsertTranscript = useCallback(
     (id: string, speaker: "Nova" | "You", text: string) => {
@@ -134,7 +486,10 @@ export function VoiceAgentWidget() {
   );
 
   const runClientTool = useCallback(
-    async (toolName: ClientToolName, rawArgs: unknown): Promise<VoiceToolResult> => {
+    async (
+      toolName: ClientToolName,
+      rawArgs: unknown
+    ): Promise<VoiceToolResult> => {
       const args = normalizeToolArgs(toolName, rawArgs);
       switch (toolName) {
         case "search_products":
@@ -146,14 +501,26 @@ export function VoiceAgentWidget() {
         case "remove_from_cart":
           return voiceTools.remove_from_cart(args);
         case "update_delivery_info":
-          return voiceTools.update_delivery_info(args, (path) =>
-            router.push(path)
-          );
+          return voiceTools.update_delivery_info(args);
+        case "get_checkout_status":
+          return voiceTools.get_checkout_status(pathnameRef.current);
         case "go_to_checkout":
           router.push("/checkout");
-          return { ok: true, message: "Opened checkout page." };
+          return {
+            ok: true,
+            message:
+              "Opened checkout page. Check get_checkout_status and ask specifically for any missing mandatory delivery fields (fullName, +971 mobile, emirate, streetAddress, building).",
+          };
+        case "go_to_payment":
+          return voiceTools.go_to_payment((path) => router.push(path));
+        case "set_payment_method":
+          return voiceTools.set_payment_method(args);
+        case "update_card_draft":
+          return voiceTools.update_card_draft(args);
         case "place_order":
-          return await voiceTools.place_order(args);
+          return await voiceTools.place_order(args, (path) =>
+            router.push(path)
+          );
       }
     },
     [router]
@@ -167,6 +534,8 @@ export function VoiceAgentWidget() {
   }, []);
 
   const stopSession = useCallback(async () => {
+    isConnectingRef.current = false;
+    stopLipSync();
     const room = roomRef.current;
     roomRef.current = null;
     if (room) {
@@ -180,7 +549,7 @@ export function VoiceAgentWidget() {
     isMutedRef.current = false;
     setVoiceState("Idle");
     setErrorMsg(null);
-  }, [clearAudioElements]);
+  }, [clearAudioElements, stopLipSync]);
 
   useEffect(() => {
     return () => {
@@ -216,13 +585,20 @@ export function VoiceAgentWidget() {
         return;
       }
 
+      // Low-latency LiveKit configuration with echo cancellation for natural barge-in
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,
+        audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        disconnectOnPageLeave: true,
       });
       roomRef.current = room;
 
-      // Register Zod-validated LiveKit RPC handlers for Ravan.ai client tools
+      // Register fast Zod-validated LiveKit RPC handlers with safety timeout
       for (const toolName of CLIENT_TOOL_NAMES) {
         room.localParticipant.registerRpcMethod(
           toolName,
@@ -236,15 +612,26 @@ export function VoiceAgentWidget() {
                 message: "Invalid JSON payload.",
               });
             }
-            setVoiceState("Thinking");
-            const result = await runClientTool(toolName, parsedPayload);
-            setVoiceState(isMutedRef.current ? "Muted" : "Listening");
-            return JSON.stringify(result);
+            const safetyTimer = setTimeout(() => {
+              setVoiceState(isMutedRef.current ? "Muted" : "Listening");
+            }, 10_000);
+            try {
+              const result = await runClientTool(toolName, parsedPayload);
+              publishLiveUiState();
+              return JSON.stringify(result);
+            } catch {
+              return JSON.stringify({
+                ok: false,
+                message: "Unable to complete that action right now.",
+              });
+            } finally {
+              clearTimeout(safetyTimer);
+            }
           }
         );
       }
 
-      // Attach incoming remote audio track (Nova's voice from Ravan.ai)
+      // Attach incoming remote audio track instantly + drive Web Audio lip-sync
       room.on(
         RoomEvent.TrackSubscribed,
         (
@@ -255,13 +642,23 @@ export function VoiceAgentWidget() {
           if (track.kind === Track.Kind.Audio && audioContainerRef.current) {
             const el = track.attach();
             el.autoplay = true;
+            if (el instanceof HTMLAudioElement) {
+              el.preload = "auto";
+            }
+            el.setAttribute("playsinline", "true");
             audioContainerRef.current.appendChild(el);
+            if (track.mediaStreamTrack) {
+              startLipSync(track.mediaStreamTrack);
+            }
           }
         }
       );
 
       room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
         track.detach().forEach((el) => el.remove());
+        if (track.kind === Track.Kind.Audio) {
+          stopLipSync();
+        }
       });
 
       // Fallback listener for DataChannel tool-call events (verified remote sender only)
@@ -326,6 +723,7 @@ export function VoiceAgentWidget() {
       });
 
       room.on(RoomEvent.Disconnected, () => {
+        stopLipSync();
         clearAudioElements();
         roomRef.current = null;
         isMutedRef.current = false;
@@ -337,18 +735,26 @@ export function VoiceAgentWidget() {
         autoSubscribe: true,
       });
       isConnectingRef.current = false;
+      publishLiveUiState(pathnameRef.current);
+
       try {
         await room.startAudio();
+        if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+          await audioCtxRef.current.resume().catch(() => {});
+        }
       } catch {
         // Browser may defer audio unlock until next interaction
       }
 
       try {
-        await room.localParticipant.setMicrophoneEnabled(true);
+        await room.localParticipant.setMicrophoneEnabled(true, {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        });
         isMutedRef.current = false;
         setVoiceState("Listening");
       } catch (micErr) {
-        // Keep the room connected so Nova can still speak, and tell the user clearly why mic failed.
         isMutedRef.current = true;
         setVoiceState("Muted");
         const errName = micErr instanceof Error ? micErr.name : "";
@@ -377,9 +783,13 @@ export function VoiceAgentWidget() {
       if (raw.includes("cancelled") || raw.includes("canceled")) {
         setErrorMsg("Voice session was closed while connecting. Please try again.");
       } else if (raw.includes("timeout") || raw.includes("pc connection")) {
-        setErrorMsg("Voice connection timed out (firewall or UDP/WebRTC blocked). Please try again.");
+        setErrorMsg(
+          "Voice connection timed out (firewall or UDP/WebRTC blocked). Please try again."
+        );
       } else {
-        setErrorMsg("Unable to connect to the voice room. Check your network and try again.");
+        setErrorMsg(
+          "Unable to connect to the voice room. Check your network and try again."
+        );
       }
     }
   };
@@ -403,7 +813,11 @@ export function VoiceAgentWidget() {
     if (!room) return;
     try {
       const nextMuted = !isMutedRef.current;
-      await room.localParticipant.setMicrophoneEnabled(!nextMuted);
+      await room.localParticipant.setMicrophoneEnabled(!nextMuted, {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      });
       isMutedRef.current = nextMuted;
       setVoiceState(nextMuted ? "Muted" : "Listening");
     } catch {
@@ -412,17 +826,6 @@ export function VoiceAgentWidget() {
   };
 
   const isActive = voiceState !== "Idle";
-
-  const orbClasses =
-    voiceState === "Listening"
-      ? "bg-gradient-to-tr from-cyan-400 via-blue-500 to-indigo-500 ring-4 ring-cyan-300/60 animate-pulse"
-      : voiceState === "Speaking"
-      ? "bg-gradient-to-tr from-blue-500 via-cyan-300 to-sky-500 ring-4 ring-blue-300/70 shadow-lg shadow-cyan-400/50"
-      : voiceState === "Thinking" || voiceState === "Connecting"
-      ? "bg-gradient-to-tr from-indigo-600 via-violet-500 to-cyan-400 animate-spin"
-      : voiceState === "Muted"
-      ? "bg-amber-500"
-      : "bg-gradient-to-tr from-blue-700 to-cyan-500";
 
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
@@ -433,7 +836,12 @@ export function VoiceAgentWidget() {
         <div className="w-80 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl sm:w-96">
           <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-blue-900 to-cyan-900 px-4 py-3 text-white">
             <div className="flex items-center gap-2.5">
-              <span className={`h-3 w-3 rounded-full ${orbClasses}`} />
+              <NovaAvatar
+                state={voiceState}
+                mouthOpen={mouthOpen}
+                blinking={isBlinking}
+                size={40}
+              />
               <div>
                 <div className="flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
@@ -467,7 +875,7 @@ export function VoiceAgentWidget() {
               <p className="text-slate-400">
                 {voiceState === "Connecting"
                   ? "Connecting to Nova..."
-                  : "Tap Ask Nova and speak naturally — just like Alexa."}
+                  : "Tap Ask Nova and speak naturally — interrupt anytime."}
               </p>
             ) : (
               transcript.map((entry) => (
@@ -568,7 +976,12 @@ export function VoiceAgentWidget() {
             className="inline-flex items-center gap-2 pr-3 pl-1 text-xs font-semibold text-slate-800"
             title={voiceState === "Muted" ? "Unmute" : "Mute"}
           >
-            <span className={`h-6 w-6 rounded-full ${orbClasses}`} />
+            <NovaAvatar
+              state={voiceState}
+              mouthOpen={mouthOpen}
+              blinking={isBlinking}
+              size={30}
+            />
             <span>{voiceState}</span>
           </button>
         )}

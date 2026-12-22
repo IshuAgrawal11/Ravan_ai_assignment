@@ -9,6 +9,9 @@ import {
 const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
 
 export async function POST(request: NextRequest) {
+  if (process.env.ENABLE_LEGACY_AGENTSCOPE !== "true") {
+    return NextResponse.json({ error: "Endpoint disabled." }, { status: 410 });
+  }
   try {
     if (!isAllowedOrigin(request)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

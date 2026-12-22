@@ -3,10 +3,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { dbCreateOrder, dbGetProductById } from "@/lib/db";
 import { isAllowedOrigin, isRateLimited } from "@/lib/voiceSecurity";
-import { deliveryInfoSchema } from "@/types/product";
+import { PAYMENT_METHODS, deliveryInfoSchema } from "@/types/product";
 
 const orderPayloadSchema = z.object({
   deliveryInfo: deliveryInfoSchema,
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  cardLast4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Invalid card suffix.")
+    .optional(),
   items: z
     .array(
       z.object({
@@ -27,7 +33,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
     const parsed = orderPayloadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -52,6 +67,12 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      if (!product.inStock) {
+        return NextResponse.json(
+          { error: "Order contains an out-of-stock product." },
+          { status: 409 }
+        );
+      }
       validatedItems.push({
         id: product.id,
         name: product.name,
@@ -62,6 +83,11 @@ export async function POST(request: NextRequest) {
     }
 
     const orderId = `EC-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const paymentMethod =
+      parsed.data.paymentMethod ?? parsed.data.deliveryInfo.paymentMethod ?? "COD";
+    const cardLast4 =
+      paymentMethod === "CARD" ? parsed.data.cardLast4 ?? null : null;
+
     dbCreateOrder({
       id: orderId,
       fullName: parsed.data.deliveryInfo.fullName,
@@ -69,11 +95,16 @@ export async function POST(request: NextRequest) {
       emirate: parsed.data.deliveryInfo.emirate,
       streetAddress: parsed.data.deliveryInfo.streetAddress,
       building: parsed.data.deliveryInfo.building,
+      paymentMethod,
+      cardLast4,
       items: validatedItems,
       totalAed,
     });
 
-    return NextResponse.json({ ok: true, orderId, totalAed }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, orderId, totalAed, paymentMethod, cardLast4 },
+      { status: 201 }
+    );
   } catch {
     return NextResponse.json(
       { error: "Unable to save order." },

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ArrowLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import {
   UAE_EMIRATES,
   deliveryInfoSchema,
@@ -11,21 +12,18 @@ import {
 import { useStore } from "@/store/useStore";
 
 export default function CheckoutPage() {
-  const { cart, deliveryInfo, setDeliveryInfo, clearCart } = useStore();
+  const router = useRouter();
+  const { cart, deliveryInfo, setDeliveryInfo } = useStore();
   const [errors, setErrors] = useState<
     Partial<Record<keyof DeliveryInfo, string>>
   >({});
-  const [orderPlaced, setOrderPlaced] = useState(false);
-  const [orderId, setOrderId] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
   const subtotal = cart.reduce(
     (sum, item) => sum + item.product.priceAed * item.quantity,
     0
   );
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = deliveryInfoSchema.safeParse(deliveryInfo);
     if (!parsed.success) {
@@ -41,65 +39,9 @@ export default function CheckoutPage() {
     }
 
     setErrors({});
-    setSubmitError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deliveryInfo: parsed.data,
-          items: cart.map(({ product, quantity }) => ({
-            productId: product.id,
-            quantity,
-          })),
-        }),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        setSubmitError(
-          errData?.error || "Unable to place your order. Please try again."
-        );
-        return;
-      }
-      const data = (await res.json()) as { orderId?: string };
-      setOrderId(data.orderId || null);
-      setOrderPlaced(true);
-      clearCart();
-    } catch {
-      setSubmitError("Unable to reach the server. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
+    setDeliveryInfo(parsed.data);
+    router.push("/payment");
   };
-
-  if (orderPlaced) {
-    return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-600" />
-        <h1 className="mt-4 text-2xl font-bold text-[#121212]">
-          Order Confirmed!
-        </h1>
-        {orderId && (
-          <p className="mt-2 inline-block rounded bg-[#224099]/10 px-3 py-1 text-xs font-bold text-[#224099]">
-            Order ID: {orderId}
-          </p>
-        )}
-        <p className="mt-2 text-sm text-slate-600">
-          Thank you, {deliveryInfo.fullName}. Your Ecity UAE order will be
-          delivered to {deliveryInfo.emirate}.
-        </p>
-        <Link
-          href="/"
-          className="mt-6 inline-block rounded-md bg-[#224099] px-6 py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e]"
-        >
-          Continue Shopping
-        </Link>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
@@ -111,7 +53,12 @@ export default function CheckoutPage() {
         Back to Storefront
       </Link>
 
-      <h1 className="mt-4 text-2xl font-bold text-slate-900">Checkout</h1>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold text-slate-900">Checkout</h1>
+        <span className="rounded-full bg-[#224099]/10 px-3 py-1 text-xs font-semibold text-[#224099]">
+          Step 1 of 2 · Delivery Details
+        </span>
+      </div>
 
       <div className="mt-6 grid gap-8 lg:grid-cols-3">
         <form
@@ -122,13 +69,16 @@ export default function CheckoutPage() {
           <h2 className="text-lg font-semibold text-slate-900">
             UAE Delivery Details
           </h2>
+          <p className="text-xs text-slate-500">
+            All 5 fields are mandatory so our courier can reach you across the UAE.
+          </p>
 
           <div>
             <label
               htmlFor="fullName"
               className="block text-xs font-semibold text-slate-700"
             >
-              Full Name
+              Full Name *
             </label>
             <input
               id="fullName"
@@ -149,7 +99,7 @@ export default function CheckoutPage() {
                 htmlFor="mobile"
                 className="block text-xs font-semibold text-slate-700"
               >
-                UAE Mobile Number (+971)
+                UAE Mobile Number (+971) *
               </label>
               <input
                 id="mobile"
@@ -169,7 +119,7 @@ export default function CheckoutPage() {
                 htmlFor="emirate"
                 className="block text-xs font-semibold text-slate-700"
               >
-                Emirate
+                Emirate *
               </label>
               <select
                 id="emirate"
@@ -198,7 +148,7 @@ export default function CheckoutPage() {
               htmlFor="streetAddress"
               className="block text-xs font-semibold text-slate-700"
             >
-              Street Address / Area
+              Street Address / Area *
             </label>
             <input
               id="streetAddress"
@@ -222,7 +172,7 @@ export default function CheckoutPage() {
               htmlFor="building"
               className="block text-xs font-semibold text-slate-700"
             >
-              Building / Villa / Apartment
+              Building / Villa / Apartment *
             </label>
             <input
               id="building"
@@ -237,27 +187,18 @@ export default function CheckoutPage() {
             )}
           </div>
 
-          {submitError && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-              {submitError}
-            </p>
-          )}
-
           <button
             type="submit"
-            disabled={cart.length === 0 || submitting}
-            className="w-full rounded-md bg-[#224099] py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e] disabled:cursor-not-allowed disabled:bg-slate-300"
+            disabled={cart.length === 0}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#224099] py-3 text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1a2f6e] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {submitting
-              ? "Saving Order..."
-              : `Place Order (AED ${subtotal.toLocaleString()})`}
+            Continue to Payment
+            <ArrowRight className="h-4 w-4" />
           </button>
         </form>
 
         <aside className="h-fit rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-[#121212]">
-            Order Summary
-          </h2>
+          <h2 className="text-lg font-bold text-[#121212]">Order Summary</h2>
           {cart.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Your cart is empty.</p>
           ) : (
@@ -284,7 +225,7 @@ export default function CheckoutPage() {
               ))}
             </ul>
           )}
-          <div className="mt-4 border-t border-slate-200 pt-4 flex items-center justify-between font-bold text-slate-900">
+          <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 font-bold text-slate-900">
             <span>Total</span>
             <span>AED {subtotal.toLocaleString()}</span>
           </div>
