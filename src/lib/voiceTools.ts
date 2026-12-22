@@ -50,6 +50,48 @@ const setPaymentMethodSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
 });
 
+const PLACEHOLDER_NAMES = new Set([
+  "john doe",
+  "jane doe",
+  "card holder",
+  "cardholder",
+  "name on card",
+  "your name",
+  "test user",
+  "test",
+  "example",
+  "demo",
+  "n/a",
+  "na",
+  "none",
+]);
+
+function isPlaceholderCardName(name: string): boolean {
+  const normalized = name.trim().toLowerCase().replace(/\s+/g, " ");
+  return normalized.length < 2 || PLACEHOLDER_NAMES.has(normalized);
+}
+
+function isPlaceholderCardNumber(digits: string): boolean {
+  if (!/^\d{13,19}$/.test(digits)) return true;
+  // Reject all-same digits (e.g. 0000..., 1111..., 4444...)
+  if (/^(\d)\1+$/.test(digits)) return true;
+  // Reject obvious dummy/sequential prefixes
+  if (
+    digits.startsWith("0000") ||
+    digits.startsWith("12345678") ||
+    digits.startsWith("12341234") ||
+    digits === "1234567890123456"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isPlaceholderCvv(cvv: string): boolean {
+  if (!/^\d{3,4}$/.test(cvv)) return true;
+  return cvv === "000" || cvv === "0000" || cvv === "123" || cvv === "1234";
+}
+
 function isValidExpiryNotPast(expiry: string): boolean {
   const m = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(expiry.trim());
   if (!m) return false;
@@ -62,16 +104,25 @@ function isValidExpiryNotPast(expiry: string): boolean {
 }
 
 const updateCardDraftSchema = z.object({
-  nameOnCard: z.string().trim().min(2).max(100).optional(),
+  nameOnCard: z
+    .string()
+    .trim()
+    .min(2)
+    .max(100)
+    .refine(
+      (val) => !isPlaceholderCardName(val),
+      "Provide the real name on the card, not a placeholder."
+    )
+    .optional(),
   cardNumber: z
     .string()
     .trim()
     .refine(
       (val) => {
         const digits = val.replace(/[\s-]/g, "");
-        return /^\d{13,19}$/.test(digits);
+        return !isPlaceholderCardNumber(digits);
       },
-      "Card number must contain 13 to 19 digits"
+      "Provide a valid 13 to 19 digit card number (no placeholder values)."
     )
     .optional(),
   expiry: z
@@ -82,7 +133,10 @@ const updateCardDraftSchema = z.object({
   cvv: z
     .string()
     .trim()
-    .regex(/^\d{3,4}$/, "CVV must be 3 or 4 digits")
+    .refine(
+      (val) => !isPlaceholderCvv(val),
+      "Provide a valid 3 or 4 digit CVV (no placeholder values)."
+    )
     .optional(),
 });
 
@@ -127,10 +181,10 @@ export function getMissingDeliveryFields(): string[] {
 export function getCardFieldsStatus(cardDraft: CardDraft) {
   const stripped = cardDraft.cardNumber.replace(/[\s-]/g, "");
   const cardFieldsFilled = {
-    hasNameOnCard: cardDraft.nameOnCard.trim().length >= 2,
-    hasCardNumber: /^\d{13,19}$/.test(stripped),
+    hasNameOnCard: !isPlaceholderCardName(cardDraft.nameOnCard),
+    hasCardNumber: !isPlaceholderCardNumber(stripped),
     hasExpiry: isValidExpiryNotPast(cardDraft.expiry),
-    hasCvv: /^\d{3,4}$/.test(cardDraft.cvv.trim()),
+    hasCvv: !isPlaceholderCvv(cardDraft.cvv.trim()),
   };
   const missingCardFields: string[] = [];
   if (!cardFieldsFilled.hasNameOnCard) missingCardFields.push("nameOnCard");
@@ -285,6 +339,7 @@ export function buildCompactUiStateSnapshot(currentPath: string) {
   const readyToConfirm =
     state.cart.length > 0 &&
     missingDeliveryFields.length === 0 &&
+    state.paymentMethodSelected &&
     (state.paymentMethod !== "CARD" || missingCardFields.length === 0);
 
   return {
@@ -305,9 +360,13 @@ export function buildCompactUiStateSnapshot(currentPath: string) {
       building: state.deliveryInfo.building,
     },
     missingDeliveryFields,
-    paymentMethod: state.paymentMethod,
+    paymentMethod: state.paymentMethodSelected ? state.paymentMethod : null,
+    paymentMethodSelected: state.paymentMethodSelected,
     cardFieldsFilled,
-    missingCardFields: state.paymentMethod === "CARD" ? missingCardFields : [],
+    missingCardFields:
+      state.paymentMethodSelected && state.paymentMethod === "CARD"
+        ? missingCardFields
+        : [],
     readyToConfirm,
   };
 }
@@ -507,7 +566,7 @@ export const voiceTools = {
     return {
       ok: true,
       message:
-        "Opened the payment page. Ask the shopper which payment method they prefer: Credit/Debit Card, Cash on Delivery, Apple Pay, or Tabby/Tamara.",
+        "Opened the payment page. Payment method is NOT selected yet — do NOT assume Cash on Delivery. Explicitly ask the shopper which payment method they want: Credit/Debit Card, Cash on Delivery, Apple Pay, or Tabby/Tamara.",
     };
   },
 
@@ -545,22 +604,37 @@ export const voiceTools = {
   update_card_draft(rawArgs: unknown): VoiceToolResult {
     const parsed = updateCardDraftSchema.safeParse(rawArgs);
     if (!parsed.success) {
+      const { cardFieldsFilled, missingCardFields } = getCardFieldsStatus(
+        useStore.getState().cardDraft
+      );
       return {
         ok: false,
-        message:
-          "Invalid card field format. Provide valid expiry (MM/YY), 3–4 digit CVV, card number, or name on card.",
+        message: `Rejected invalid or placeholder card details. Ask the shopper for real values only. Still missing: ${missingCardFields.join(", ")}.`,
+        data: { cardFieldsFilled, missingCardFields },
       };
     }
 
     const { nameOnCard, cardNumber, expiry, cvv } = parsed.data;
+    const partial: Partial<CardDraft> = {};
+    if (nameOnCard !== undefined) partial.nameOnCard = nameOnCard;
+    if (cardNumber !== undefined) partial.cardNumber = cardNumber.replace(/[\s-]/g, "");
+    if (expiry !== undefined) partial.expiry = expiry;
+    if (cvv !== undefined) partial.cvv = cvv;
+
+    if (Object.keys(partial).length === 0) {
+      const { cardFieldsFilled, missingCardFields } = getCardFieldsStatus(
+        useStore.getState().cardDraft
+      );
+      return {
+        ok: false,
+        message: `No card fields provided. Ask the shopper for missing fields: ${missingCardFields.join(", ")}.`,
+        data: { cardFieldsFilled, missingCardFields },
+      };
+    }
+
     const store = useStore.getState();
     store.setPaymentMethod("CARD");
-    store.setCardDraft({
-      ...(nameOnCard ? { nameOnCard } : {}),
-      ...(cardNumber ? { cardNumber } : {}),
-      ...(expiry ? { expiry } : {}),
-      ...(cvv ? { cvv } : {}),
-    });
+    store.setCardDraft(partial);
 
     // SECURITY: NEVER echo raw card digits or CVV back to the LLM — booleans only!
     const { cardFieldsFilled, missingCardFields } = getCardFieldsStatus(
@@ -571,7 +645,7 @@ export const voiceTools = {
       message:
         missingCardFields.length === 0
           ? "All card fields are filled securely in the browser. Read the order summary and ask for verbal confirmation before calling place_order(confirmed=true)."
-          : `Card draft updated securely. Still missing: ${missingCardFields.join(", ")}.`,
+          : `Card draft updated securely. Ask the shopper ONLY for still-missing fields: ${missingCardFields.join(", ")}.`,
       data: { cardFieldsFilled, missingCardFields },
     };
   },
@@ -598,6 +672,14 @@ export const voiceTools = {
       return {
         ok: false,
         message: `Cannot place order yet. Missing delivery fields: ${missingDelivery.join(", ")}.`,
+      };
+    }
+
+    if (!store.paymentMethodSelected) {
+      return {
+        ok: false,
+        message:
+          "PAYMENT_METHOD_REQUIRED: Payment method has not been chosen yet. Ask the shopper explicitly: Credit/Debit Card, Cash on Delivery, Apple Pay, or Tabby/Tamara. Do NOT assume Cash on Delivery.",
       };
     }
 

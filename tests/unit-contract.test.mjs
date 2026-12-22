@@ -143,3 +143,10 @@ test("Security Regression: voiceTools.ts validates card digits and non-expired M
   assert.ok(!/message:.*cardDraft\.cardNumber/.test(content), "must never echo cardNumber in tool message");
   assert.ok(!/message:.*cardDraft\.cvv/.test(content), "must never echo cvv in tool message");
 });
+
+test("Flow Regression: payment method is NOT auto-selected as COD before shopper chooses", () => {
+  const store = fs.readFileSync(path.join(ROOT, "src", "store", "useStore.ts"), "utf8");
+  const tools = fs.readFileSync(path.join(ROOT, "src", "lib", "voiceTools.ts"), "utf8");
+  assert.ok(store.includes("paymentMethodSelected: false"), "store must default paymentMethodSelected to false");
+  assert.ok(tools.includes("PAYMENT_METHOD_REQUIRED"), "place_order must require explicit payment method selection");
+});

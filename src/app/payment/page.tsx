@@ -59,6 +59,8 @@ export default function PaymentPage() {
     setSubmitError(null);
     setSubmitting(true);
     try {
+      // Manual click confirms the selected radio option
+      setPaymentMethod(paymentMethod);
       const result = await submitOrderFromStore();
       if (!result.ok) {
         setSubmitError(result.message);

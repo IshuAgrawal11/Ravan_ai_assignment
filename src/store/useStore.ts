@@ -22,6 +22,7 @@ interface StoreState {
   comparisonIds: string[];
   deliveryInfo: DeliveryInfo;
   paymentMethod: PaymentMethod;
+  paymentMethodSelected: boolean;
   cardDraft: CardDraft;
   lastOrderId: string | null;
   lastOrderTotalAed: number | null;
@@ -65,6 +66,7 @@ export const useStore = create<StoreState>((set) => ({
     paymentMethod: "COD",
   },
   paymentMethod: "COD",
+  paymentMethodSelected: false,
   cardDraft: { ...EMPTY_CARD_DRAFT },
   lastOrderId: null,
   lastOrderTotalAed: null,
@@ -142,6 +144,7 @@ export const useStore = create<StoreState>((set) => ({
   setPaymentMethod: (paymentMethod) =>
     set((state) => ({
       paymentMethod,
+      paymentMethodSelected: true,
       deliveryInfo: { ...state.deliveryInfo, paymentMethod },
     })),
 
@@ -150,7 +153,11 @@ export const useStore = create<StoreState>((set) => ({
       cardDraft: { ...state.cardDraft, ...draft },
     })),
 
-  resetCardDraft: () => set({ cardDraft: { ...EMPTY_CARD_DRAFT } }),
+  resetCardDraft: () =>
+    set({
+      cardDraft: { ...EMPTY_CARD_DRAFT },
+      paymentMethodSelected: false,
+    }),
 
   setLastOrder: (lastOrderId, lastOrderTotalAed) =>
     set({ lastOrderId, lastOrderTotalAed }),
