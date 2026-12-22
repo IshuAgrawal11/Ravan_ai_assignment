@@ -464,10 +464,10 @@ export const voiceTools = {
     const suggestions = getCrossSellSuggestions(product);
     const suggestionText =
       suggestions.length > 0
-        ? ` Recommend one or two complementary items: ${suggestions
-            .map((s) => `${s.name} (id=${s.id}, AED ${s.priceAed})`)
-            .join(" or ")}. Ask: "Would you like to add anything else, or shall we head to checkout?"`
-        : ` Ask: "Would you like to add anything else, or shall we head to checkout?"`;
+        ? ` MANDATORY CROSS-SELL FIRST (do NOT call go_to_checkout or ask about checkout yet): recommend ${suggestions
+            .map((s) => `${s.name} (AED ${s.priceAed})`)
+            .join(" or ")} in the shopper's current language (English or Hindi/Hinglish), THEN ask "Would you like to add anything else, or shall we head to checkout?"`
+        : ` Ask: "Would you like to add anything else, or shall we head to checkout?" (in the shopper's current language).`;
 
     return {
       ok: true,
