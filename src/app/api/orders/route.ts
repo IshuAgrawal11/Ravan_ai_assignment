@@ -5,24 +5,48 @@ import { dbCreateOrder, dbGetProductById } from "@/lib/db";
 import { isAllowedOrigin, isRateLimited } from "@/lib/voiceSecurity";
 import { PAYMENT_METHODS, deliveryInfoSchema } from "@/types/product";
 
-const orderPayloadSchema = z.object({
-  deliveryInfo: deliveryInfoSchema,
-  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
-  cardLast4: z
-    .string()
-    .trim()
-    .regex(/^\d{4}$/, "Invalid card suffix.")
-    .optional(),
-  items: z
-    .array(
-      z.object({
-        productId: z.string().trim().min(1),
-        quantity: z.number().int().positive().max(20),
-      })
-    )
-    .min(1)
-    .max(30),
-});
+const orderPayloadSchema = z
+  .object({
+    deliveryInfo: deliveryInfoSchema,
+    paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+    cardLast4: z
+      .string()
+      .trim()
+      .regex(/^\d{4}$/, "Invalid card suffix.")
+      .optional(),
+    items: z
+      .array(
+        z.object({
+          productId: z.string().trim().min(1),
+          quantity: z.number().int().positive().max(20),
+        })
+      )
+      .min(1)
+      .max(30),
+  })
+  .superRefine((data, ctx) => {
+    const effectiveMethod = data.paymentMethod ?? data.deliveryInfo.paymentMethod ?? "COD";
+    if (effectiveMethod === "CARD" && !data.cardLast4) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["cardLast4"],
+        message: "Card last 4 digits are required for card payments.",
+      });
+    }
+    const perProductQty = new Map<string, number>();
+    for (const item of data.items) {
+      const next = (perProductQty.get(item.productId) ?? 0) + item.quantity;
+      if (next > 20) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items"],
+          message: "Maximum quantity per product is 20.",
+        });
+        break;
+      }
+      perProductQty.set(item.productId, next);
+    }
+  });
 
 export async function POST(request: NextRequest) {
   try {

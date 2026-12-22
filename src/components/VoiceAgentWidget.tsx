@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Room,
@@ -126,6 +126,7 @@ interface NovaAvatarProps {
 }
 
 function NovaAvatar({ state, mouthOpen, blinking, size = 36 }: NovaAvatarProps) {
+  const glowId = useId();
   const isActuallyTalking = mouthOpen > 0.04;
   const isSpeaking = state === "Speaking" || isActuallyTalking;
   const isListening = state === "Listening" && !isActuallyTalking;
@@ -173,14 +174,14 @@ function NovaAvatar({ state, mouthOpen, blinking, size = 36 }: NovaAvatarProps) 
         className="block h-full w-full"
       >
         <defs>
-          <radialGradient id="nova-face-glow" cx="50%" cy="40%" r="55%">
+          <radialGradient id={glowId} cx="50%" cy="40%" r="55%">
             <stop offset="0%" stopColor={accentColor} stopOpacity="0.45" />
             <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
           </radialGradient>
         </defs>
 
         {/* Ambient glow */}
-        <circle cx="20" cy="20" r="19" fill="url(#nova-face-glow)" />
+        <circle cx="20" cy="20" r="19" fill={`url(#${glowId})`} />
 
         {/* Subtle AI headset / ear arcs */}
         <path

@@ -135,3 +135,11 @@ test("Contract: every cross-sell product ID in voiceTools.ts exists in data/prod
     assert.ok(catalogIds.has(id), `cross-sell ID not in products.json: ${id}`);
   }
 });
+
+test("Security Regression: voiceTools.ts validates card digits and non-expired MM/YY without echoing raw card data", () => {
+  const content = fs.readFileSync(path.join(ROOT, "src", "lib", "voiceTools.ts"), "utf8");
+  assert.ok(content.includes("isValidExpiryNotPast"), "expiry check must reject past dates");
+  assert.ok(content.includes("/^\\d{13,19}$/"), "card number check must require 13-19 digits only");
+  assert.ok(!/message:.*cardDraft\.cardNumber/.test(content), "must never echo cardNumber in tool message");
+  assert.ok(!/message:.*cardDraft\.cvv/.test(content), "must never echo cvv in tool message");
+});

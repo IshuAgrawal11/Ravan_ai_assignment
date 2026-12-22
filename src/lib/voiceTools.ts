@@ -50,13 +50,34 @@ const setPaymentMethodSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
 });
 
+function isValidExpiryNotPast(expiry: string): boolean {
+  const m = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(expiry.trim());
+  if (!m) return false;
+  const month = Number(m[1]);
+  const year = 2000 + Number(m[2]);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  return year > currentYear || (year === currentYear && month >= currentMonth);
+}
+
 const updateCardDraftSchema = z.object({
   nameOnCard: z.string().trim().min(2).max(100).optional(),
-  cardNumber: z.string().trim().min(12).max(23).optional(),
+  cardNumber: z
+    .string()
+    .trim()
+    .refine(
+      (val) => {
+        const digits = val.replace(/[\s-]/g, "");
+        return /^\d{13,19}$/.test(digits);
+      },
+      "Card number must contain 13 to 19 digits"
+    )
+    .optional(),
   expiry: z
     .string()
     .trim()
-    .regex(/^(0[1-9]|1[0-2])\/\d{2}$/, "Use MM/YY format")
+    .refine(isValidExpiryNotPast, "Use a valid, non-expired MM/YY date")
     .optional(),
   cvv: z
     .string()
@@ -104,11 +125,11 @@ export function getMissingDeliveryFields(): string[] {
 }
 
 export function getCardFieldsStatus(cardDraft: CardDraft) {
-  const digitsOnly = cardDraft.cardNumber.replace(/\D/g, "");
+  const stripped = cardDraft.cardNumber.replace(/[\s-]/g, "");
   const cardFieldsFilled = {
     hasNameOnCard: cardDraft.nameOnCard.trim().length >= 2,
-    hasCardNumber: digitsOnly.length >= 13 && digitsOnly.length <= 19,
-    hasExpiry: /^(0[1-9]|1[0-2])\/\d{2}$/.test(cardDraft.expiry.trim()),
+    hasCardNumber: /^\d{13,19}$/.test(stripped),
+    hasExpiry: isValidExpiryNotPast(cardDraft.expiry),
     hasCvv: /^\d{3,4}$/.test(cardDraft.cvv.trim()),
   };
   const missingCardFields: string[] = [];
