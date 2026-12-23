@@ -13,6 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { getCardFieldsStatus, voiceTools } from "@/lib/voiceTools";
+import { NovaAvatar } from "@/components/NovaAvatar";
 import { useStore } from "@/store/useStore";
 
 type VoiceState =
@@ -95,6 +96,19 @@ export function VoiceAgentWidget() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [commandInput, setCommandInput] = useState("");
   const [isRecordingFallback, setIsRecordingFallback] = useState(false);
+  const [speechLang, setSpeechLang] = useState<"en-IN" | "hi-IN">("en-IN");
+  const [mouthOpen, setMouthOpen] = useState(0);
+
+  const speechLangRef = useRef<"en-IN" | "hi-IN">("en-IN");
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const fallbackLipTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null
+  );
+
+  useEffect(() => {
+    speechLangRef.current = speechLang;
+  }, [speechLang]);
 
   useEffect(() => {
     pathnameRef.current = pathname || "/";
@@ -159,7 +173,27 @@ export function VoiceAgentWidget() {
     []
   );
 
+  const stopLipSync = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (fallbackLipTimerRef.current !== null) {
+      clearInterval(fallbackLipTimerRef.current);
+      fallbackLipTimerRef.current = null;
+    }
+    setMouthOpen(0);
+  }, []);
+
+  const startFallbackLipPulse = useCallback(() => {
+    stopLipSync();
+    fallbackLipTimerRef.current = setInterval(() => {
+      setMouthOpen(0.2 + Math.random() * 0.65);
+    }, 110);
+  }, [stopLipSync]);
+
   const stopAudioPlayback = useCallback(() => {
+    stopLipSync();
     if (audioRef.current) {
       audioRef.current.onended = null;
       audioRef.current.onerror = null;
@@ -174,7 +208,7 @@ export function VoiceAgentWidget() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
-  }, []);
+  }, [stopLipSync]);
 
   const stopListening = useCallback(() => {
     if (recognitionRef.current) {
@@ -263,8 +297,7 @@ export function VoiceAgentWidget() {
     const recognition = new SpeechRec();
     recognition.continuous = true;
     recognition.interimResults = true;
-    // en-IN recognizes both English and Hinglish seamlessly without any manual toggle
-    recognition.lang = "en-IN";
+    recognition.lang = speechLangRef.current;
 
     let finalBuffer = "";
     let silenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -307,6 +340,10 @@ export function VoiceAgentWidget() {
     };
 
     recognition.onerror = (event) => {
+      // Ignore transient silence/abort so onend restarts smoothly instead of stalling
+      if (event.error === "no-speech" || event.error === "aborted") {
+        return;
+      }
       if (
         event.error === "not-allowed" ||
         event.error === "service-not-allowed"
@@ -378,11 +415,18 @@ export function VoiceAgentWidget() {
           voices.find((v) => v.name.includes("Google UK English Female")) ||
           voices.find((v) => v.lang.startsWith("en-US"));
       if (preferred) utterance.voice = preferred;
-      utterance.onend = resumeListeningAfterSpeech;
-      utterance.onerror = resumeListeningAfterSpeech;
+      utterance.onend = () => {
+        stopLipSync();
+        resumeListeningAfterSpeech();
+      };
+      utterance.onerror = () => {
+        stopLipSync();
+        resumeListeningAfterSpeech();
+      };
+      startFallbackLipPulse();
       window.speechSynthesis.speak(utterance);
     },
-    [resumeListeningAfterSpeech]
+    [resumeListeningAfterSpeech, startFallbackLipPulse, stopLipSync]
   );
 
   const playNeuralAudio = useCallback(
@@ -440,6 +484,45 @@ export function VoiceAgentWidget() {
         audioUrlRef.current = url;
         const audio = new Audio(url);
         audioRef.current = audio;
+
+        // Real-time Web Audio API lip-sync driven by speech frequency bins (2..32)
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (!AudioCtx) throw new Error("AudioContext unavailable");
+          const ctx = audioCtxRef.current ?? new AudioCtx();
+          audioCtxRef.current = ctx;
+          if (ctx.state === "suspended") {
+            void ctx.resume().catch(() => {});
+          }
+          const src = ctx.createMediaElementSource(audio);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.5;
+          src.connect(analyser);
+          analyser.connect(ctx.destination);
+
+          const bins = new Uint8Array(analyser.frequencyBinCount);
+          const sample = () => {
+            if (!audioRef.current) return;
+            analyser.getByteFrequencyData(bins);
+            let sum = 0;
+            const end = Math.min(32, bins.length);
+            for (let i = 2; i < end; i += 1) {
+              sum += bins[i] ?? 0;
+            }
+            const avg = end > 2 ? sum / (end - 2) : 0;
+            const normalized = Math.max(0, Math.min(1, (avg - 10) / 95));
+            setMouthOpen(normalized);
+            rafRef.current = requestAnimationFrame(sample);
+          };
+          rafRef.current = requestAnimationFrame(sample);
+        } catch {
+          startFallbackLipPulse();
+        }
+
         audio.onended = () => {
           stopAudioPlayback();
           resumeListeningAfterSpeech();
@@ -458,6 +541,7 @@ export function VoiceAgentWidget() {
       fallbackBrowserSpeak,
       ensureVoiceToken,
       resumeListeningAfterSpeech,
+      startFallbackLipPulse,
       stopAudioPlayback,
       stopListening,
     ]
@@ -833,6 +917,22 @@ export function VoiceAgentWidget() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => {
+                  const next = speechLangRef.current === "en-IN" ? "hi-IN" : "en-IN";
+                  speechLangRef.current = next;
+                  setSpeechLang(next);
+                  if (voiceStateRef.current === "Listening") {
+                    startListening();
+                  }
+                }}
+                className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-cyan-100 hover:bg-white/25"
+                title="Switch speech recognition language (EN / हिंदी)"
+                aria-label="Switch speech recognition language"
+              >
+                {speechLang === "hi-IN" ? "हिंदी" : "EN"}
+              </button>
+              <button
+                type="button"
                 onClick={resetConversation}
                 className="rounded-full p-1 text-cyan-100 hover:bg-white/15"
                 title="Reset conversation"
@@ -844,6 +944,11 @@ export function VoiceAgentWidget() {
                 {voiceState}
               </span>
             </div>
+          </div>
+
+          {/* Animated Real-Time Lip-Sync Avatar Stage */}
+          <div className="flex flex-col items-center justify-center border-b border-slate-200 bg-gradient-to-b from-slate-50 to-white py-3">
+            <NovaAvatar mouthOpen={mouthOpen} state={voiceState} size={96} />
           </div>
 
           <div className="max-h-72 space-y-2.5 overflow-y-auto bg-slate-50/60 p-4 text-xs">
