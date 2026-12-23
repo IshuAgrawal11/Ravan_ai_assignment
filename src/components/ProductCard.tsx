@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Star, ShoppingCart, GitCompareArrows, Eye } from "lucide-react";
 import type { Product } from "@/types/product";
 import { useStore } from "@/store/useStore";
@@ -68,9 +69,11 @@ export function ProductCard({ product }: ProductCardProps) {
             </span>
           </div>
 
-          <h3 className="mt-1 line-clamp-2 min-h-[2.6rem] text-sm font-bold leading-snug text-[#121212] group-hover:text-[#224099]">
-            {product.name}
-          </h3>
+          <Link href={`/products/${product.id}`} className="block">
+            <h3 className="mt-1 line-clamp-2 min-h-[2.6rem] text-sm font-bold leading-snug text-[#121212] group-hover:text-[#224099] hover:underline">
+              {product.name}
+            </h3>
+          </Link>
 
           <p className="mt-1 truncate text-xs text-slate-500">
             {product.specs.display} • {product.specs.storage}

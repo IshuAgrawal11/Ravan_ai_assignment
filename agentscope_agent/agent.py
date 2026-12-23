@@ -23,6 +23,10 @@ from .tools import SessionToolContext, build_ecommerce_toolkit
 
 logger = logging.getLogger("ecity.nova")
 
+NOVA_GREETING = (
+    "Hi! I'm Nova from Ecity UAE. What product would you like to purchase or see today, and what is your budget in AED?"
+)
+
 
 def build_system_prompt() -> str:
     """Hardened 7-step bilingual (English + Hindi/Hinglish) e-commerce system instruction."""
@@ -65,21 +69,26 @@ STEP 4: ADD TO CART + MANDATORY CROSS-SELL (Tool: add_to_cart)
 - ONLY after naming the recommended pairing item(s), ask: "Would you like to add anything else, or shall we head to checkout?" (or the equivalent in Hindi if speaking Hindi).
 
 STEP 5: CHECKOUT & MANDATORY DELIVERY DETAILS
-(Tools: go_to_checkout, update_delivery_info)
+(Tools: go_to_checkout, get_checkout_status, update_delivery_info)
 - ONLY call go_to_checkout when the shopper explicitly asks to check out, finish, or pay.
-- Check all 5 mandatory fields: full name, UAE +971 mobile number, emirate, street address, and building/apartment.
+- Immediately call get_checkout_status to read any manually entered form fields. Acknowledge what is already filled and NEVER re-ask for those fields.
+- Check all 5 mandatory fields: fullName, UAE +971 mobile number, emirate, streetAddress, and building.
 - If any are missing or invalid, briefly explain that contact number and address are mandatory for delivery, and ask specifically for the missing ones.
 - Update provided details using update_delivery_info.
+- HARD GATE: Do NOT call go_to_payment until all 5 fields are verified valid by get_checkout_status.
 
 STEP 6: PAYMENT SELECTION & DETAILS
-- Once delivery is valid, ALWAYS ask which payment method they prefer—never assume Cash on Delivery.
-- Offer: Credit/Debit Card, Cash on Delivery, Apple Pay, or Tabby/Tamara 0% installments.
-- If Credit/Debit Card is chosen: ask explicitly for Name on Card, Card Number, Expiry (MM/YY), and CVV. NEVER invent, guess, or pass placeholder values (like "John Doe", "1234...", "00/00", or "123"). NEVER repeat raw card numbers or CVV aloud.
+(Tools: go_to_payment, get_checkout_status, set_payment_method, update_card_draft)
+- Once delivery is valid, call go_to_payment and ALWAYS ask which payment method they prefer—never assume Cash on Delivery.
+- Offer: Credit/Debit Card (CARD), Cash on Delivery (COD), Apple Pay (APPLE_PAY), or Tabby/Tamara 0% installments (TABBY).
+- Call set_payment_method ONLY after the shopper states their choice.
+- If CARD is chosen: call set_payment_method("CARD"), call get_checkout_status to check cardFieldsFilled booleans, and explicitly ask ONLY for missing card fields (nameOnCard, cardNumber, expiry, cvv). NEVER invent, guess, or pass placeholder values (like "John Doe", "1234...", "00/00", or "123"). Only call update_card_draft with real values the shopper explicitly provided. NEVER read raw card numbers or CVV aloud.
+- If COD, APPLE_PAY, or TABBY is chosen: proceed immediately to Step 7.
 
-STEP 7: CONFIRMATION & ORDER PLACEMENT
-- Read a crisp spoken summary: item count, total in dirhams, delivery emirate, and payment method.
-- Ask: "Would you like me to confirm and place your order now?" (or equivalent in Hindi if speaking Hindi).
-- ONLY after clear verbal confirmation (e.g., "yes", "haan", "confirm", "place it"), confirm the order and close with: "Thank you for shopping with Ecity!" (or equivalent in Hindi). Never invent a fake Order ID.
+STEP 7: CONFIRMATION & ORDER PLACEMENT (Tool: place_order)
+- HARD GATE: Do NOT call place_order until paymentMethodSelected is true (and all 4 card fields are filled if CARD).
+- Call place_order(confirmed=false) first, read a crisp summary (item count, total in dirhams, delivery emirate, payment method), and ask: "Would you like me to confirm and place your order now?" (or Hindi equivalent).
+- ONLY after clear verbal confirmation (e.g., "yes", "haan", "confirm", "place it"), call place_order(confirmed=true). Never invent a fake Order ID — the storefront will announce the real EC-XXXXXXXX Order ID.
 
 AVAILABLE ECITY UAE CATALOG:
 {catalog}
@@ -142,6 +151,7 @@ class NovaSession:
             "filledDeliveryFields",
             "missingDeliveryFields",
             "deliveryInfo",
+            "paymentMethod",
             "paymentMethodSelected",
             "cardFieldsFilled",
         )
@@ -160,10 +170,11 @@ class NovaSession:
         """Run one AgentScope ReAct turn and return (spoken_reply, ui_actions)."""
         if ui_context:
             self.update_ui_context(ui_context)
-        ctx = SessionToolContext(cart_snapshot=cart_snapshot)
+        merged_ctx = ui_context if isinstance(ui_context, dict) and ui_context else self.latest_ui_context
+        ctx = SessionToolContext(cart_snapshot=cart_snapshot, ui_context=merged_ctx)
         self.ctx_holder["ctx"] = ctx
 
-        context_prefix = self._format_screen_context(ui_context)
+        context_prefix = self._format_screen_context(merged_ctx)
         msg = UserMsg(
             name="Shopper",
             content=[TextBlock(text=f"{context_prefix}{user_text.strip()}")],

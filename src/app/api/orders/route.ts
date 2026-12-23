@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { dbCreateOrder, dbGetProductById } from "@/lib/db";
 import { isAllowedOrigin, isRateLimited } from "@/lib/voiceSecurity";
-import { deliveryInfoSchema } from "@/types/product";
+import { PAYMENT_METHODS, deliveryInfoSchema } from "@/types/product";
 
 const orderPayloadSchema = z
   .object({
     deliveryInfo: deliveryInfoSchema,
+    paymentMethod: z.enum(PAYMENT_METHODS).default("COD"),
     items: z
       .array(
         z.object({
@@ -100,11 +101,15 @@ export async function POST(request: NextRequest) {
       emirate: parsed.data.deliveryInfo.emirate,
       streetAddress: parsed.data.deliveryInfo.streetAddress,
       building: parsed.data.deliveryInfo.building,
+      paymentMethod: parsed.data.paymentMethod,
       items: validatedItems,
       totalAed,
     });
 
-    return NextResponse.json({ ok: true, orderId, totalAed }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, orderId, totalAed, paymentMethod: parsed.data.paymentMethod },
+      { status: 201 }
+    );
   } catch {
     return NextResponse.json(
       { error: "Unable to save order." },

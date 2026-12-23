@@ -7,7 +7,7 @@ import {
   verifyVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
-const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
+import { getAgentscopeHeaders, getAgentscopeUrl } from "@/lib/agentscopeProxy";
 
 const ttsPayloadSchema = z.object({
   text: z.string().trim().min(1).max(800),
@@ -37,9 +37,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Text is required." }, { status: 400 });
     }
 
-    const upstream = await fetch(`${AGENTSCOPE_URL}/api/tts`, {
+    const upstream = await fetch(`${getAgentscopeUrl()}/api/tts`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAgentscopeHeaders({ json: true }),
       body: JSON.stringify({ text: parsed.data.text }),
     });
 

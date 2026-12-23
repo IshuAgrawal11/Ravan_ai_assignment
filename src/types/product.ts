@@ -45,6 +45,23 @@ export const UAE_EMIRATES = [
   "Fujairah",
 ] as const;
 
+export const PAYMENT_METHODS = ["CARD", "COD", "APPLE_PAY", "TABBY"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  CARD: "Credit / Debit Card",
+  COD: "Cash on Delivery",
+  APPLE_PAY: "Apple Pay",
+  TABBY: "Tabby / Tamara (0% Installments)",
+};
+
+export interface CardDraft {
+  nameOnCard: string;
+  cardNumber: string;
+  expiry: string;
+  cvv: string;
+}
+
 export const deliveryInfoSchema = z.object({
   fullName: z
     .string()

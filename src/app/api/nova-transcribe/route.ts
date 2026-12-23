@@ -6,7 +6,7 @@ import {
   verifyVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
-const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
+import { getAgentscopeHeaders, getAgentscopeUrl } from "@/lib/agentscopeProxy";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB cap enforced before forwarding
 
 export async function POST(request: NextRequest) {
@@ -60,8 +60,9 @@ export async function POST(request: NextRequest) {
     outbound.append("audio", audio, "utterance.webm");
     outbound.append("mime_type", audio.type || "audio/webm");
 
-    const upstream = await fetch(`${AGENTSCOPE_URL}/api/transcribe`, {
+    const upstream = await fetch(`${getAgentscopeUrl()}/api/transcribe`, {
       method: "POST",
+      headers: getAgentscopeHeaders({ json: false }),
       body: outbound,
     });
 

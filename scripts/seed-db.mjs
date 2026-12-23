@@ -34,6 +34,7 @@ db.exec(`
     emirate TEXT NOT NULL,
     street_address TEXT NOT NULL,
     building TEXT DEFAULT '',
+    payment_method TEXT NOT NULL DEFAULT 'COD',
     items_json TEXT NOT NULL,
     total_aed REAL NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))

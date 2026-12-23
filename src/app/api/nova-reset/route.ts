@@ -6,7 +6,7 @@ import {
   verifyVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
-const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
+import { getAgentscopeHeaders, getAgentscopeUrl } from "@/lib/agentscopeProxy";
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,9 +26,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await fetch(`${AGENTSCOPE_URL}/api/session/reset`, {
+    await fetch(`${getAgentscopeUrl()}/api/session/reset`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAgentscopeHeaders({ json: true }),
       body: JSON.stringify({
         // Always reset ONLY the caller's own verified session
         session_id: verified.sessionId,

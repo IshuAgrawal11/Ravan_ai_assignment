@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Volume2,
 } from "lucide-react";
-import { voiceTools } from "@/lib/voiceTools";
+import { getCardFieldsStatus, voiceTools } from "@/lib/voiceTools";
 import { useStore } from "@/store/useStore";
 
 type VoiceState =
@@ -61,7 +61,7 @@ interface SpeechRecognitionInstance extends EventTarget {
 }
 
 const NOVA_GREETING =
-  "Hi! I'm Nova, your Ecity shopping assistant. I can help you search for products, compare specs side-by-side, add or remove items in your cart, and fill in your delivery details.";
+  "Hi! I'm Nova from Ecity UAE. What product would you like to purchase or see today, and what is your budget in AED?";
 
 function getSpeechRecognitionCtor():
   | (new () => SpeechRecognitionInstance)
@@ -192,8 +192,9 @@ export function VoiceAgentWidget() {
   }, []);
 
   const executeActions = useCallback(
-    (actions?: ToolAction[]) => {
-      if (!Array.isArray(actions) || actions.length === 0) return;
+    async (actions?: ToolAction[]): Promise<string | null> => {
+      if (!Array.isArray(actions) || actions.length === 0) return null;
+      let overrideSpokenReply: string | null = null;
 
       for (const action of actions) {
         if (!action || !action.type || action.type === "none") continue;
@@ -217,10 +218,25 @@ export function VoiceAgentWidget() {
           case "go_to_checkout":
             router.push("/checkout");
             break;
+          case "go_to_payment":
+            voiceTools.go_to_payment((path) => router.push(path));
+            break;
+          case "set_payment_method":
+            voiceTools.set_payment_method(args);
+            break;
+          case "update_card_draft":
+            voiceTools.update_card_draft(args);
+            break;
+          case "place_order": {
+            const res = await voiceTools.place_order((path) => router.push(path));
+            overrideSpokenReply = res.message;
+            break;
+          }
           default:
             break;
         }
       }
+      return overrideSpokenReply;
     },
     [router]
   );
@@ -285,8 +301,8 @@ export function VoiceAgentWidget() {
 
       if (finalBuffer.trim()) {
         if (silenceTimer) clearTimeout(silenceTimer);
-        // Tight pause detection for low-latency Alexa-like turn-taking
-        silenceTimer = setTimeout(flushFinal, 350);
+        // Balanced ~650ms pause detection so Hindi/English shoppers aren't cut off mid-sentence
+        silenceTimer = setTimeout(flushFinal, 650);
       }
     };
 
@@ -483,13 +499,9 @@ export function VoiceAgentWidget() {
         streetAddress: d.streetAddress,
         building: d.building,
       },
-      paymentMethodSelected: false,
-      cardFieldsFilled: {
-        hasNameOnCard: false,
-        hasCardNumber: false,
-        hasExpiry: false,
-        hasCvv: false,
-      },
+      paymentMethod: s.paymentMethod,
+      paymentMethodSelected: Boolean(s.paymentMethod),
+      cardFieldsFilled: getCardFieldsStatus(s.cardDraft).cardFieldsFilled,
     };
   }, []);
 
@@ -573,7 +585,8 @@ export function VoiceAgentWidget() {
             message: text,
             cart: cartSnapshot,
             uiContext: buildUiContext(),
-            withAudio: true,
+            // Return text + UI actions immediately; fetch warm Aoede TTS right after so UI never blocks
+            withAudio: false,
           }),
         });
 
@@ -588,9 +601,11 @@ export function VoiceAgentWidget() {
           return;
         }
 
-        executeActions(data.actions);
+        const overrideReply = await executeActions(data.actions);
         const reply =
-          data.reply || "I'm here to help! What electronics can I show you?";
+          overrideReply ||
+          data.reply ||
+          "I'm here to help! What electronics can I show you?";
         appendTranscript("Nova", reply);
         await playNeuralAudio(reply, data.audioBase64, data.audioMimeType);
       } catch {

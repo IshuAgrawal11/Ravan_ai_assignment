@@ -39,12 +39,52 @@ def _err(text: str) -> ToolChunk:
 class SessionToolContext:
     """Per-request collector for UI actions and live storefront snapshot."""
 
-    def __init__(self, cart_snapshot: list[dict[str, Any]] | None = None) -> None:
+    def __init__(
+        self,
+        cart_snapshot: list[dict[str, Any]] | None = None,
+        ui_context: dict[str, Any] | None = None,
+    ) -> None:
         self.actions: list[dict[str, Any]] = []
         self.cart: list[dict[str, Any]] = cart_snapshot or []
+        self.ui_context: dict[str, Any] = ui_context or {}
 
     def push_action(self, action_type: str, args: dict[str, Any] | None = None) -> None:
         self.actions.append({"type": action_type, "args": args or {}})
+
+
+_PLACEHOLDER_NAMES = {
+    "john doe", "jane doe", "card holder", "cardholder",
+    "name on card", "your name", "test user", "test", "example", "demo", "n/a", "na", "none",
+}
+_VALID_PAYMENT_METHODS = ("CARD", "COD", "APPLE_PAY", "TABBY")
+_DELIVERY_FIELDS = ("fullName", "mobile", "emirate", "streetAddress", "building")
+
+
+def _compute_missing_delivery(ui: dict[str, Any]) -> tuple[list[str], list[str]]:
+    d = ui.get("deliveryInfo") if isinstance(ui.get("deliveryInfo"), dict) else {}
+    filled: list[str] = []
+    missing: list[str] = []
+    if len(str(d.get("fullName", "")).strip()) >= 2:
+        filled.append("fullName")
+    else:
+        missing.append("fullName")
+    if UAE_PHONE_RE.match(str(d.get("mobile", "")).strip()):
+        filled.append("mobile")
+    else:
+        missing.append("mobile")
+    if str(d.get("emirate", "")).strip() in UAE_EMIRATES:
+        filled.append("emirate")
+    else:
+        missing.append("emirate")
+    if len(str(d.get("streetAddress", "")).strip()) >= 5:
+        filled.append("streetAddress")
+    else:
+        missing.append("streetAddress")
+    if len(str(d.get("building", "")).strip()) >= 1:
+        filled.append("building")
+    else:
+        missing.append("building")
+    return filled, missing
 
 
 def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolkit:
@@ -267,7 +307,175 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
     async def go_to_checkout() -> ToolChunk:
         """Navigate the shopper directly to the checkout page."""
         _ctx().push_action("go_to_checkout", {})
-        return _ok("Navigated to checkout.")
+        return _ok("Navigated to /checkout. Check get_checkout_status and ask specifically for any missing mandatory delivery fields.")
+
+    async def get_checkout_status() -> ToolChunk:
+        """Inspect live checkout/payment state: filled/missing delivery fields, paymentMethodSelected, paymentMethod, cardFieldsFilled booleans, and cart totals."""
+        import json
+        ui = _ctx().ui_context
+        cart = _ctx().cart
+        filled, missing = _compute_missing_delivery(ui)
+        total = sum(int(i.get("quantity", 1)) * float(i.get("priceAed", 0)) for i in cart)
+        card = ui.get("cardFieldsFilled") if isinstance(ui.get("cardFieldsFilled"), dict) else {}
+        status = {
+            "currentPath": ui.get("currentPath", "/"),
+            "cartCount": sum(int(i.get("quantity", 1)) for i in cart),
+            "totalAed": round(total),
+            "filledDeliveryFields": filled,
+            "missingDeliveryFields": missing,
+            "paymentMethodSelected": bool(ui.get("paymentMethodSelected")),
+            "paymentMethod": ui.get("paymentMethod"),
+            "cardFieldsFilled": {
+                "hasNameOnCard": bool(card.get("hasNameOnCard")),
+                "hasCardNumber": bool(card.get("hasCardNumber")),
+                "hasExpiry": bool(card.get("hasExpiry")),
+                "hasCvv": bool(card.get("hasCvv")),
+            },
+        }
+        return _ok(json.dumps(status, ensure_ascii=False))
+
+    async def go_to_payment() -> ToolChunk:
+        """Navigate to /payment ONLY after all 5 mandatory delivery fields are valid."""
+        _, missing = _compute_missing_delivery(_ctx().ui_context)
+        if missing:
+            return _err(
+                f"HARD GATE: Cannot go to payment yet. Missing or invalid mandatory delivery fields: {', '.join(missing)}."
+            )
+        _ctx().push_action("go_to_payment", {})
+        return _ok(
+            "Navigated to /payment. ALWAYS ask the shopper which payment method they prefer: Credit/Debit Card (CARD), Cash on Delivery (COD), Apple Pay (APPLE_PAY), or Tabby/Tamara 0% installments (TABBY). Never assume Cash on Delivery."
+        )
+
+    async def set_payment_method(
+        method: Literal["CARD", "COD", "APPLE_PAY", "TABBY"],
+    ) -> ToolChunk:
+        """Select the shopper's payment method (CARD, COD, APPLE_PAY, or TABBY)."""
+        m = method.strip().upper()
+        if m not in _VALID_PAYMENT_METHODS:
+            return _err("Invalid payment method. Use CARD, COD, APPLE_PAY, or TABBY.")
+        ui = _ctx().ui_context
+        ui["paymentMethod"] = m
+        ui["paymentMethodSelected"] = True
+        _ctx().push_action("set_payment_method", {"method": m})
+        if m == "CARD":
+            card = ui.get("cardFieldsFilled") if isinstance(ui.get("cardFieldsFilled"), dict) else {}
+            missing_card = [
+                label for key, label in (
+                    ("hasNameOnCard", "nameOnCard"),
+                    ("hasCardNumber", "cardNumber"),
+                    ("hasExpiry", "expiry"),
+                    ("hasCvv", "cvv"),
+                ) if not card.get(key)
+            ]
+            if missing_card:
+                return _ok(
+                    f"Selected CARD. Explicitly ask the shopper ONLY for missing card fields: {', '.join(missing_card)}. Never invent placeholder values."
+                )
+        return _ok(
+            f"Selected {m}. Read the order summary and call place_order(confirmed=False) to ask for verbal confirmation."
+        )
+
+    async def update_card_draft(
+        name_on_card: str | None = None,
+        card_number: str | None = None,
+        expiry: str | None = None,
+        cvv: str | None = None,
+    ) -> ToolChunk:
+        """Update client-side in-memory card fields ONLY with real shopper-provided values. Never echoes raw digits/CVV."""
+        payload: dict[str, str] = {}
+        ui = _ctx().ui_context
+        card = dict(ui.get("cardFieldsFilled")) if isinstance(ui.get("cardFieldsFilled"), dict) else {}
+
+        if name_on_card is not None:
+            cleaned = name_on_card.strip()
+            if len(cleaned) < 2 or cleaned.lower() in _PLACEHOLDER_NAMES:
+                return _err("Rejected placeholder nameOnCard. Ask the shopper for the real name on the card.")
+            payload["nameOnCard"] = cleaned
+            card["hasNameOnCard"] = True
+
+        if card_number is not None:
+            digits = re.sub(r"[\s-]", "", card_number.strip())
+            if (
+                not re.fullmatch(r"\d{13,19}", digits)
+                or re.fullmatch(r"(\d)\1+", digits)
+                or digits.startswith(("0000", "12345678", "12341234"))
+            ):
+                return _err("Rejected invalid or placeholder cardNumber. Ask the shopper for a real 13-19 digit card number.")
+            payload["cardNumber"] = digits
+            card["hasCardNumber"] = True
+
+        if expiry is not None:
+            exp = expiry.strip()
+            if not re.fullmatch(r"(0[1-9]|1[0-2])/\d{2}", exp) or exp == "00/00":
+                return _err("Rejected invalid expiry. Ask for MM/YY format.")
+            payload["expiry"] = exp
+            card["hasExpiry"] = True
+
+        if cvv is not None:
+            c = cvv.strip()
+            if not re.fullmatch(r"\d{3,4}", c) or c in {"000", "0000", "123", "1234"}:
+                return _err("Rejected invalid or placeholder cvv. Ask the shopper for their real 3-4 digit CVV.")
+            payload["cvv"] = c
+            card["hasCvv"] = True
+
+        if not payload:
+            return _err("No card fields provided. Ask the shopper for real card details.")
+
+        ui["paymentMethod"] = "CARD"
+        ui["paymentMethodSelected"] = True
+        ui["cardFieldsFilled"] = card
+        _ctx().push_action("update_card_draft", payload)
+
+        missing_card = [
+            label for key, label in (
+                ("hasNameOnCard", "nameOnCard"),
+                ("hasCardNumber", "cardNumber"),
+                ("hasExpiry", "expiry"),
+                ("hasCvv", "cvv"),
+            ) if not card.get(key)
+        ]
+        if missing_card:
+            return _ok(f"Updated card draft securely in browser memory. Still missing: {', '.join(missing_card)}.")
+        return _ok("All 4 card fields are filled securely in browser memory. Call place_order(confirmed=False) to read the summary and ask for confirmation.")
+
+    async def place_order(confirmed: bool = False) -> ToolChunk:
+        """Two-step order placement. Call confirmed=False first to summarize, then confirmed=True ONLY after clear verbal confirmation."""
+        cart = _ctx().cart
+        if not cart:
+            return _err("Your cart is empty. Add an item before placing an order.")
+        ui = _ctx().ui_context
+        _, missing_delivery = _compute_missing_delivery(ui)
+        if missing_delivery:
+            return _err(f"HARD GATE: Cannot place order. Missing delivery fields: {', '.join(missing_delivery)}.")
+        if not ui.get("paymentMethodSelected") or not ui.get("paymentMethod"):
+            return _err("HARD GATE: PAYMENT_METHOD_REQUIRED. Ask the shopper which payment method they want (CARD, COD, APPLE_PAY, or TABBY).")
+        method = str(ui.get("paymentMethod"))
+        if method == "CARD":
+            card = ui.get("cardFieldsFilled") if isinstance(ui.get("cardFieldsFilled"), dict) else {}
+            missing_card = [
+                label for key, label in (
+                    ("hasNameOnCard", "nameOnCard"),
+                    ("hasCardNumber", "cardNumber"),
+                    ("hasExpiry", "expiry"),
+                    ("hasCvv", "cvv"),
+                ) if not card.get(key)
+            ]
+            if missing_card:
+                return _err(f"HARD GATE: Missing card fields: {', '.join(missing_card)}.")
+
+        count = sum(int(i.get("quantity", 1)) for i in cart)
+        total = round(sum(int(i.get("quantity", 1)) * float(i.get("priceAed", 0)) for i in cart))
+        emirate = (ui.get("deliveryInfo") or {}).get("emirate", "UAE")
+
+        if not confirmed:
+            return _ok(
+                f"CONFIRMATION_REQUIRED: {count} item(s), total {total} dirhams, delivery to {emirate}, payment method {method}. Ask: 'Would you like me to confirm and place your order now?' (or equivalent in Hindi)."
+            )
+
+        _ctx().push_action("place_order", {"confirmed": True})
+        return _ok(
+            "Order submission triggered on the storefront. Do NOT invent an Order ID — the storefront will display and announce the real EC-XXXXXXXX Order ID."
+        )
 
     tools = [
         FunctionTool(search_products, is_read_only=True, permission=ALLOW),
@@ -276,7 +484,12 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
         FunctionTool(add_to_cart, is_read_only=False, permission=ALLOW),
         FunctionTool(remove_from_cart, is_read_only=False, permission=ALLOW),
         FunctionTool(get_cart_summary, is_read_only=True, permission=ALLOW),
+        FunctionTool(get_checkout_status, is_read_only=True, permission=ALLOW),
         FunctionTool(update_delivery_info, is_read_only=False, permission=ALLOW),
         FunctionTool(go_to_checkout, is_read_only=False, permission=ALLOW),
+        FunctionTool(go_to_payment, is_read_only=False, permission=ALLOW),
+        FunctionTool(set_payment_method, is_read_only=False, permission=ALLOW),
+        FunctionTool(update_card_draft, is_read_only=False, permission=ALLOW),
+        FunctionTool(place_order, is_read_only=False, permission=ALLOW),
     ]
     return Toolkit(tools=tools)

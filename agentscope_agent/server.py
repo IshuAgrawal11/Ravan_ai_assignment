@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from .agent import NovaVoiceService
+from .agent import NOVA_GREETING, NovaVoiceService
 from .catalog import get_product_by_id
 from .config import (
     ALLOWED_ORIGIN,
@@ -31,6 +31,22 @@ app.add_middleware(
 
 service = NovaVoiceService()
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+_greeting_audio_cache: tuple[str, str] | None = None
+
+
+@app.on_event("startup")
+async def warm_greeting_tts_cache() -> None:
+    """Pre-synthesize NOVA_GREETING audio once at startup for instant playback."""
+    global _greeting_audio_cache
+    if not GEMINI_API_KEY:
+        return
+    try:
+        b64, mime = await service.synthesize_speech(NOVA_GREETING)
+        if b64 and mime:
+            _greeting_audio_cache = (b64, mime)
+            logger.info("Cached NOVA_GREETING TTS audio in memory.")
+    except Exception as exc:
+        logger.warning("Greeting TTS warmup skipped: %s", type(exc).__name__)
 
 
 def require_internal_token(x_internal_token: str | None = Header(default=None)) -> None:
@@ -132,6 +148,11 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
 async def tts(req: TTSRequest) -> dict[str, Any]:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Voice synthesis is not configured.")
+    if _greeting_audio_cache and req.text.strip() == NOVA_GREETING.strip():
+        return {
+            "audioBase64": _greeting_audio_cache[0],
+            "audioMimeType": _greeting_audio_cache[1],
+        }
     audio_b64, audio_mime = await service.synthesize_speech(req.text)
     if not audio_b64:
         raise HTTPException(status_code=502, detail="Unable to synthesize speech right now.")

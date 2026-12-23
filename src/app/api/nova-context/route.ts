@@ -7,7 +7,7 @@ import {
   verifyVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
-const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
+import { getAgentscopeHeaders, getAgentscopeUrl } from "@/lib/agentscopeProxy";
 
 const contextSyncSchema = z.object({
   uiContext: z.object({
@@ -30,6 +30,7 @@ const contextSyncSchema = z.object({
         building: z.string().trim().max(100).optional(),
       })
       .optional(),
+    paymentMethod: z.enum(["CARD", "COD", "APPLE_PAY", "TABBY"]).nullable().optional(),
     paymentMethodSelected: z.boolean().optional(),
     cardFieldsFilled: z
       .object({
@@ -72,9 +73,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid context." }, { status: 400 });
     }
 
-    await fetch(`${AGENTSCOPE_URL}/api/session/context`, {
+    await fetch(`${getAgentscopeUrl()}/api/session/context`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAgentscopeHeaders({ json: true }),
       body: JSON.stringify({
         session_id: verified.sessionId,
         ui_context: parsed.data.uiContext,

@@ -1,12 +1,29 @@
 "use client";
 
 import { create } from "zustand";
-import type { CartItem, Category, DeliveryInfo, Product } from "@/types/product";
+import type {
+  CardDraft,
+  CartItem,
+  Category,
+  DeliveryInfo,
+  PaymentMethod,
+  Product,
+} from "@/types/product";
+
+const EMPTY_CARD_DRAFT: CardDraft = {
+  nameOnCard: "",
+  cardNumber: "",
+  expiry: "",
+  cvv: "",
+};
 
 interface StoreState {
   cart: CartItem[];
   comparisonIds: string[];
   deliveryInfo: DeliveryInfo;
+  paymentMethod: PaymentMethod | null;
+  cardDraft: CardDraft;
+  lastOrderId: string | null;
   selectedCategory: Category | "All";
   searchQuery: string;
   isCartOpen: boolean;
@@ -29,6 +46,10 @@ interface StoreState {
   clearComparison: () => void;
 
   setDeliveryInfo: (info: Partial<DeliveryInfo>) => void;
+  setPaymentMethod: (method: PaymentMethod | null) => void;
+  updateCardDraft: (draft: Partial<CardDraft>) => void;
+  clearCardDraft: () => void;
+  setLastOrderId: (id: string | null) => void;
 }
 
 export const useStore = create<StoreState>((set) => ({
@@ -41,6 +62,9 @@ export const useStore = create<StoreState>((set) => ({
     streetAddress: "",
     building: "",
   },
+  paymentMethod: null,
+  cardDraft: { ...EMPTY_CARD_DRAFT },
+  lastOrderId: null,
   selectedCategory: "All",
   searchQuery: "",
   isCartOpen: false,
@@ -111,4 +135,16 @@ export const useStore = create<StoreState>((set) => ({
     set((state) => ({
       deliveryInfo: { ...state.deliveryInfo, ...info },
     })),
+
+  setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
+
+  updateCardDraft: (draft) =>
+    set((state) => ({
+      cardDraft: { ...state.cardDraft, ...draft },
+    })),
+
+  clearCardDraft: () =>
+    set({ cardDraft: { ...EMPTY_CARD_DRAFT }, paymentMethod: null }),
+
+  setLastOrderId: (lastOrderId) => set({ lastOrderId }),
 }));

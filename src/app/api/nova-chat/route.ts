@@ -8,7 +8,7 @@ import {
   verifyVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
-const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
+import { getAgentscopeHeaders, getAgentscopeUrl } from "@/lib/agentscopeProxy";
 
 const uiContextSchema = z
   .object({
@@ -31,6 +31,7 @@ const uiContextSchema = z
         building: z.string().trim().max(100).optional(),
       })
       .optional(),
+    paymentMethod: z.enum(["CARD", "COD", "APPLE_PAY", "TABBY"]).nullable().optional(),
     paymentMethodSelected: z.boolean().optional(),
     cardFieldsFilled: z
       .object({
@@ -104,9 +105,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const upstream = await fetch(`${AGENTSCOPE_URL}/api/chat`, {
+    const upstream = await fetch(`${getAgentscopeUrl()}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAgentscopeHeaders({ json: true }),
       body: JSON.stringify({
         message: parsed.data.message,
         // Always bind session_id to the HMAC-verified token (blocks cross-session hijacking)

@@ -48,6 +48,7 @@ function getDb(): DatabaseSync {
 
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
+  db.exec("PRAGMA journal_mode = WAL;");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS products (
@@ -74,11 +75,22 @@ function getDb(): DatabaseSync {
       emirate TEXT NOT NULL,
       street_address TEXT NOT NULL,
       building TEXT DEFAULT '',
+      payment_method TEXT NOT NULL DEFAULT 'COD',
       items_json TEXT NOT NULL,
       total_aed REAL NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Backward-compatible migration for existing SQLite databases
+  const orderCols = db
+    .prepare("PRAGMA table_info(orders)")
+    .all() as unknown as Array<{ name: string }>;
+  if (!orderCols.some((c) => c.name === "payment_method")) {
+    db.exec(
+      "ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD';"
+    );
+  }
 
   // Always sync image paths / seed rows from data/products.json if empty
   const countRow = db.prepare("SELECT COUNT(*) AS count FROM products").get() as {
@@ -171,14 +183,16 @@ export function dbCreateOrder(order: {
   emirate: string;
   streetAddress: string;
   building?: string;
+  paymentMethod?: string;
   items: Array<{ id: string; name: string; quantity: number; priceAed: number }>;
   totalAed: number;
 }): void {
   const db = getDb();
   db.prepare(`
     INSERT INTO orders (
-      id, full_name, mobile, emirate, street_address, building, items_json, total_aed
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      id, full_name, mobile, emirate, street_address, building,
+      payment_method, items_json, total_aed
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     order.id,
     order.fullName,
@@ -186,6 +200,7 @@ export function dbCreateOrder(order: {
     order.emirate,
     order.streetAddress,
     order.building ?? "",
+    order.paymentMethod ?? "COD",
     JSON.stringify(order.items),
     order.totalAed
   );
