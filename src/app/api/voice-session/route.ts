@@ -3,6 +3,7 @@ import {
   NOVA_SYSTEM_PROMPT_HASH,
   isAllowedOrigin,
   isRateLimited,
+  isValidLiveKitUrl,
   mintVoiceSessionToken,
 } from "@/lib/voiceSecurity";
 
@@ -76,11 +77,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const contentType = upstream.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return NextResponse.json(
+        { error: "Unable to start voice session" },
+        { status: 502 }
+      );
+    }
+
     const raw = (await upstream.json()) as RavanCreateCallResponse;
     const payload = raw.data ?? raw;
     const livekitUrl = payload.url;
     const accessToken = payload.access_token ?? payload.accessToken;
-    if (!livekitUrl || !accessToken) {
+    if (!livekitUrl || !accessToken || !isValidLiveKitUrl(livekitUrl)) {
       return NextResponse.json(
         { error: "Unable to start voice session" },
         { status: 502 }

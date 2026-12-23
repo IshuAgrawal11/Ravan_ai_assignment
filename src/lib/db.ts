@@ -49,6 +49,8 @@ function getDb(): DatabaseSync {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA busy_timeout = 5000;");
+  db.exec("PRAGMA foreign_keys = ON;");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS products (
@@ -167,9 +169,13 @@ export function dbSearchProducts(params: {
     values.push(params.maxPriceAed);
   }
   if (params.query?.trim()) {
-    const like = `%${params.query.trim().toLowerCase()}%`;
+    const escaped = params.query
+      .trim()
+      .toLowerCase()
+      .replace(/[\\%_]/g, "\\$&");
+    const like = `%${escaped}%`;
     clauses.push(
-      "(LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(category) LIKE ? OR LOWER(spec_display) LIKE ?)"
+      "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(brand) LIKE ? ESCAPE '\\' OR LOWER(category) LIKE ? ESCAPE '\\' OR LOWER(spec_display) LIKE ? ESCAPE '\\')"
     );
     values.push(like, like, like, like);
   }
@@ -223,22 +229,29 @@ export function dbReseedProductsFromJson(): number {
       rating, in_stock, spec_ram, spec_storage, spec_display, spec_battery, image, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `);
-  for (const p of raw) {
-    upsert.run(
-      p.id,
-      p.name,
-      p.brand,
-      p.category,
-      p.priceAed,
-      Math.round(p.priceAed * 1.15),
-      p.rating,
-      p.inStock ? 1 : 0,
-      p.specs.ram,
-      p.specs.storage,
-      p.specs.display,
-      p.specs.battery,
-      p.image
-    );
+  db.exec("BEGIN");
+  try {
+    for (const p of raw) {
+      upsert.run(
+        p.id,
+        p.name,
+        p.brand,
+        p.category,
+        p.priceAed,
+        Math.round(p.priceAed * 1.15),
+        p.rating,
+        p.inStock ? 1 : 0,
+        p.specs.ram,
+        p.specs.storage,
+        p.specs.display,
+        p.specs.battery,
+        p.image
+      );
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
   return raw.length;
 }

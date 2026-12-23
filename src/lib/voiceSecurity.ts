@@ -32,9 +32,16 @@ export function isRateLimited(
   bucket: string,
   maxOverride?: number
 ): boolean {
-  const maxRequests =
+  const rawMax =
     maxOverride ?? Number(process.env.RATE_LIMIT_MAX_REQUESTS ?? 20);
-  const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000);
+  const rawWindow = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000);
+  // Fail-safe positive finite defaults so misconfigured env vars can never disable throttling
+  const maxRequests =
+    Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 20;
+  const windowMs =
+    Number.isFinite(rawWindow) && rawWindow >= 1_000
+      ? Math.floor(rawWindow)
+      : 60_000;
   const now = Date.now();
   const key = `${bucket}:${getClientIp(req)}`;
 
@@ -163,6 +170,17 @@ export function verifyVoiceSessionToken(
   }
 
   return { ok: true, sessionId };
+}
+
+export function isValidLiveKitUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "wss:") return false;
+    if (parsed.username || parsed.password) return false;
+    return parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export const NOVA_SYSTEM_PROMPT_HASH = crypto

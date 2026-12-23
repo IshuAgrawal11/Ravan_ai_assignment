@@ -67,6 +67,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const FORBIDDEN_RAW_CARD_KEYS = [
+      "cardNumber",
+      "card_number",
+      "cvv",
+      "cvc",
+      "expiry",
+      "nameOnCard",
+      "name_on_card",
+    ];
+    if (
+      body &&
+      typeof body === "object" &&
+      FORBIDDEN_RAW_CARD_KEYS.some((key) =>
+        Object.prototype.hasOwnProperty.call(body, key)
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Raw card details must never be sent to the server." },
+        { status: 400 }
+      );
+    }
+
     const parsed = orderPayloadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { dbSearchProducts } from "@/lib/db";
+import { isRateLimited } from "@/lib/voiceSecurity";
 import { CATEGORIES, type Category } from "@/types/product";
 
 const searchQuerySchema = z.object({
@@ -11,6 +12,9 @@ const searchQuerySchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
+    if (isRateLimited(request, "products", 60)) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    }
     const sp = request.nextUrl.searchParams;
     const rawMax = sp.get("maxPriceAed");
     const parsed = searchQuerySchema.safeParse({

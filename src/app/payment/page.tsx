@@ -38,6 +38,7 @@ export default function PaymentPage() {
     cart,
     deliveryInfo,
     paymentMethod,
+    paymentMethodSelected,
     cardDraft,
     lastOrderId,
     lastOrderTotalAed,
@@ -57,10 +58,12 @@ export default function PaymentPage() {
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    if (!paymentMethodSelected) {
+      setSubmitError("Please select a payment method before placing your order.");
+      return;
+    }
     setSubmitting(true);
     try {
-      // Manual click confirms the selected radio option
-      setPaymentMethod(paymentMethod);
       const result = await submitOrderFromStore();
       if (!result.ok) {
         setSubmitError(result.message);
@@ -145,7 +148,7 @@ export default function PaymentPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {PAYMENT_METHODS.map((method) => {
               const Icon = METHOD_ICONS[method];
-              const selected = paymentMethod === method;
+              const selected = paymentMethodSelected && paymentMethod === method;
               return (
                 <label
                   key={method}
@@ -177,7 +180,7 @@ export default function PaymentPage() {
             })}
           </div>
 
-          {paymentMethod === "CARD" && (
+          {paymentMethodSelected && paymentMethod === "CARD" && (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
