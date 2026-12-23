@@ -18,10 +18,10 @@ GEMINI_API_KEY: str = (
 # Verified working models on the configured Gemini API key (see AgentScope model cards)
 AGENTSCOPE_CHAT_MODEL: str = os.getenv("AGENTSCOPE_CHAT_MODEL", "gemini-3.5-flash-lite")
 AGENTSCOPE_TTS_MODEL: str = os.getenv("AGENTSCOPE_TTS_MODEL", "gemini-3.8-flash-lite-tts")
-AGENTSCOPE_TTS_VOICE: str = os.getenv("AGENTSCOPE_TTS_VOICE", "Kore")
+AGENTSCOPE_TTS_VOICE: str = os.getenv("AGENTSCOPE_TTS_VOICE", "Aoede")
 AGENTSCOPE_TTS_STYLE: str = os.getenv(
     "AGENTSCOPE_TTS_STYLE",
-    "warm, natural, friendly, articulate smart home voice assistant like Alexa, brisk clear pace",
+    "warm, sweet, natural, expressive human-like female voice assistant, fluent bilingual English and Hindi, smooth conversational cadence with no robotic pauses",
 )
 AGENTSCOPE_TRANSCRIBE_MODEL: str = os.getenv(
     "AGENTSCOPE_TRANSCRIBE_MODEL", "gemini-3.5-flash-lite"

@@ -14,15 +14,17 @@ function getSigningSecret(): string | null {
 }
 
 function getClientIp(req: NextRequest): string {
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    // Take the first non-empty hop; for local/dev default to loopback.
-    const hop = forwarded.split(",")[0]?.trim();
-    if (hop) return hop;
+  // Only trust proxy headers when explicitly behind a trusted reverse proxy
+  if (process.env.TRUST_PROXY_HEADERS === "true") {
+    const realIp = req.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
+    const forwarded = req.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const hop = forwarded.split(",")[0]?.trim();
+      if (hop) return hop;
+    }
   }
-  return "127.0.0.1";
+  return "direct";
 }
 
 export function isRateLimited(
@@ -36,13 +38,15 @@ export function isRateLimited(
   const now = Date.now();
   const key = `${bucket}:${getClientIp(req)}`;
 
-  // Bound map memory against spoofed-IP flooding
+  // Bound map memory by pruning expired entries then evicting oldest
   if (rateLimitMap.size > MAX_RATE_LIMIT_ENTRIES) {
     for (const [k, v] of rateLimitMap) {
       if (now > v.resetAt) rateLimitMap.delete(k);
     }
-    if (rateLimitMap.size > MAX_RATE_LIMIT_ENTRIES) {
-      rateLimitMap.clear();
+    while (rateLimitMap.size > MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = rateLimitMap.keys().next().value;
+      if (!oldestKey) break;
+      rateLimitMap.delete(oldestKey);
     }
   }
 
@@ -61,24 +65,39 @@ export function isRateLimited(
 }
 
 export function isAllowedOrigin(req: NextRequest): boolean {
-  const configured = process.env.ALLOWED_ORIGIN ?? "http://localhost:3000";
-  let allowedOrigin: string;
-  try {
-    allowedOrigin = new URL(configured).origin;
-  } catch {
+  const configured =
+    process.env.ALLOWED_ORIGIN ??
+    (process.env.NODE_ENV === "production" ? "" : "http://localhost:3000");
+
+  if (!configured.trim()) {
+    return false;
+  }
+
+  const allowedOrigins = new Set<string>();
+  for (const part of configured.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    try {
+      allowedOrigins.add(new URL(trimmed).origin);
+    } catch {
+      return false;
+    }
+  }
+
+  if (allowedOrigins.size === 0) {
     return false;
   }
 
   const origin = req.headers.get("origin");
   if (origin) {
-    return origin === allowedOrigin;
+    return allowedOrigins.has(origin);
   }
 
   const referer = req.headers.get("referer");
   if (referer) {
     try {
       // Exact origin comparison prevents prefix bypass (e.g. localhost:3000.evil.com)
-      return new URL(referer).origin === allowedOrigin;
+      return allowedOrigins.has(new URL(referer).origin);
     } catch {
       return false;
     }

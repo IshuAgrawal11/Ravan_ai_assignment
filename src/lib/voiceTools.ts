@@ -35,6 +35,7 @@ const updateDeliveryInfoSchema = z.object({
     .optional(),
   emirate: z.enum(UAE_EMIRATES).optional(),
   address: z.string().trim().min(5).max(200).optional(),
+  building: z.string().trim().min(1).max(100).optional(),
 });
 
 export interface VoiceToolResult {
@@ -158,12 +159,13 @@ export const voiceTools = {
       };
     }
 
-    const { fullName, phone, emirate, address } = parsed.data;
+    const { fullName, phone, emirate, address, building } = parsed.data;
     useStore.getState().setDeliveryInfo({
       ...(fullName ? { fullName } : {}),
       ...(phone ? { mobile: phone } : {}),
       ...(emirate ? { emirate } : {}),
       ...(address ? { streetAddress: address } : {}),
+      ...(building ? { building } : {}),
     });
 
     if (navigate) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Mic,
   MicOff,
@@ -86,6 +86,8 @@ function base64ToAudioUrl(base64: string, mimeType: string): string {
 
 export function VoiceAgentWidget() {
   const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname || "/");
   const [voiceState, setVoiceState] = useState<VoiceState>("Idle");
   const [showTranscript, setShowTranscript] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
@@ -93,6 +95,10 @@ export function VoiceAgentWidget() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [commandInput, setCommandInput] = useState("");
   const [isRecordingFallback, setIsRecordingFallback] = useState(false);
+
+  useEffect(() => {
+    pathnameRef.current = pathname || "/";
+  }, [pathname]);
 
   const voiceStateRef = useRef<VoiceState>("Idle");
   const clientTokenRef = useRef<string | null>(null);
@@ -241,7 +247,8 @@ export function VoiceAgentWidget() {
     const recognition = new SpeechRec();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = "en-US";
+    // en-IN recognizes both English and Hinglish seamlessly without any manual toggle
+    recognition.lang = "en-IN";
 
     let finalBuffer = "";
     let silenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -278,8 +285,8 @@ export function VoiceAgentWidget() {
 
       if (finalBuffer.trim()) {
         if (silenceTimer) clearTimeout(silenceTimer);
-        // Short natural Alexa-like pause detection
-        silenceTimer = setTimeout(flushFinal, 650);
+        // Tight pause detection for low-latency Alexa-like turn-taking
+        silenceTimer = setTimeout(flushFinal, 350);
       }
     };
 
@@ -339,17 +346,21 @@ export function VoiceAgentWidget() {
       }
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      utterance.rate = 1.0;
+      const isHindi = /[\u0900-\u097F]/.test(text);
+      utterance.lang = isHindi ? "hi-IN" : "en-US";
+      utterance.rate = 1.05;
       utterance.pitch = 1.0;
       const voices = window.speechSynthesis.getVoices();
-      const preferred =
-        voices.find((v) => v.name.includes("Google US English")) ||
-        voices.find((v) => v.name.includes("Samantha")) ||
-        voices.find((v) => v.name.includes("Ava")) ||
-        voices.find((v) => v.name.includes("Allison")) ||
-        voices.find((v) => v.name.includes("Google UK English Female")) ||
-        voices.find((v) => v.lang.startsWith("en-US"));
+      const preferred = isHindi
+        ? voices.find((v) => v.lang.startsWith("hi")) ||
+          voices.find((v) => v.name.includes("Lekha")) ||
+          voices.find((v) => v.lang.startsWith("en-IN"))
+        : voices.find((v) => v.name.includes("Google US English")) ||
+          voices.find((v) => v.name.includes("Samantha")) ||
+          voices.find((v) => v.name.includes("Ava")) ||
+          voices.find((v) => v.name.includes("Allison")) ||
+          voices.find((v) => v.name.includes("Google UK English Female")) ||
+          voices.find((v) => v.lang.startsWith("en-US"));
       if (preferred) utterance.voice = preferred;
       utterance.onend = resumeListeningAfterSpeech;
       utterance.onerror = resumeListeningAfterSpeech;
@@ -372,7 +383,7 @@ export function VoiceAgentWidget() {
       let b64 = audioBase64 || null;
       let mime = audioMimeType || "audio/wav";
 
-      // If no pre-synthesized audio was provided (e.g., initial greeting), fetch from AgentScope GeminiTTSModel
+      // Play warm, sweet, natural Gemini neural TTS (Aoede) when no audio was attached
       if (!b64) {
         try {
           const token = await ensureVoiceToken();
@@ -400,7 +411,7 @@ export function VoiceAgentWidget() {
       }
 
       if (voiceStateRef.current !== "Speaking") {
-        return; // User muted/stopped while audio loaded
+        return;
       }
 
       if (!b64) {
@@ -435,6 +446,92 @@ export function VoiceAgentWidget() {
       stopListening,
     ]
   );
+
+  const buildUiContext = useCallback((pathOverride?: string) => {
+    const s = useStore.getState();
+    const d = s.deliveryInfo;
+    const filledDeliveryFields: string[] = [];
+    const missingDeliveryFields: string[] = [];
+    if (d.fullName.trim().length >= 2) filledDeliveryFields.push("fullName");
+    else missingDeliveryFields.push("fullName");
+    if (/^\+971\s?5[024568]\s?\d{3}\s?\d{4}$/.test(d.mobile.trim()))
+      filledDeliveryFields.push("mobile");
+    else missingDeliveryFields.push("mobile");
+    if (d.emirate.trim().length > 0) filledDeliveryFields.push("emirate");
+    else missingDeliveryFields.push("emirate");
+    if (d.streetAddress.trim().length >= 5)
+      filledDeliveryFields.push("streetAddress");
+    else missingDeliveryFields.push("streetAddress");
+    if (d.building.trim().length >= 1) filledDeliveryFields.push("building");
+    else missingDeliveryFields.push("building");
+
+    return {
+      currentPath: pathOverride ?? pathnameRef.current,
+      selectedProductId: s.selectedProductId,
+      isCompareOpen: s.isCompareOpen,
+      comparisonIds: s.comparisonIds,
+      isCartOpen: s.isCartOpen,
+      cartCount: s.cart.reduce((sum, i) => sum + i.quantity, 0),
+      selectedCategory: s.selectedCategory,
+      searchQuery: s.searchQuery,
+      filledDeliveryFields,
+      missingDeliveryFields,
+      deliveryInfo: {
+        fullName: d.fullName,
+        mobile: d.mobile,
+        emirate: d.emirate,
+        streetAddress: d.streetAddress,
+        building: d.building,
+      },
+      paymentMethodSelected: false,
+      cardFieldsFilled: {
+        hasNameOnCard: false,
+        hasCardNumber: false,
+        hasExpiry: false,
+        hasCvv: false,
+      },
+    };
+  }, []);
+
+  const syncUiContext = useCallback(
+    async (pathOverride?: string) => {
+      const token = clientTokenRef.current;
+      if (!token || Date.now() >= tokenExpiresAtRef.current - 15_000) return;
+      try {
+        await fetch("/api/nova-context", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Voice-Token": token,
+          },
+          body: JSON.stringify({ uiContext: buildUiContext(pathOverride) }),
+        });
+      } catch {
+        // Silent background sync — never interrupt conversation
+      }
+    },
+    [buildUiContext]
+  );
+
+  // Sync immediately on route change
+  useEffect(() => {
+    void syncUiContext(pathname || "/");
+  }, [pathname, syncUiContext]);
+
+  // Sync silently (debounced 400ms) on drawer/modal/cart/checkout form changes
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = useStore.subscribe(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void syncUiContext();
+      }, 400);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsub();
+    };
+  }, [syncUiContext]);
 
   const handleUserMessage = useCallback(
     async (rawText: string) => {
@@ -475,6 +572,7 @@ export function VoiceAgentWidget() {
           body: JSON.stringify({
             message: text,
             cart: cartSnapshot,
+            uiContext: buildUiContext(),
             withAudio: true,
           }),
         });
@@ -508,6 +606,7 @@ export function VoiceAgentWidget() {
     },
     [
       appendTranscript,
+      buildUiContext,
       ensureVoiceToken,
       executeActions,
       playNeuralAudio,

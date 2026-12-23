@@ -10,6 +10,39 @@ import {
 
 const AGENTSCOPE_URL = process.env.AGENTSCOPE_URL || "http://127.0.0.1:8000";
 
+const uiContextSchema = z
+  .object({
+    currentPath: z.string().trim().max(200).optional(),
+    selectedProductId: z.string().trim().max(100).nullable().optional(),
+    isCompareOpen: z.boolean().optional(),
+    comparisonIds: z.array(z.string().trim().max(100)).max(5).optional(),
+    isCartOpen: z.boolean().optional(),
+    cartCount: z.number().int().min(0).max(500).optional(),
+    selectedCategory: z.string().trim().max(50).optional(),
+    searchQuery: z.string().trim().max(100).optional(),
+    filledDeliveryFields: z.array(z.string().trim().max(50)).max(10).optional(),
+    missingDeliveryFields: z.array(z.string().trim().max(50)).max(10).optional(),
+    deliveryInfo: z
+      .object({
+        fullName: z.string().trim().max(100).optional(),
+        mobile: z.string().trim().max(40).optional(),
+        emirate: z.string().trim().max(50).optional(),
+        streetAddress: z.string().trim().max(200).optional(),
+        building: z.string().trim().max(100).optional(),
+      })
+      .optional(),
+    paymentMethodSelected: z.boolean().optional(),
+    cardFieldsFilled: z
+      .object({
+        hasNameOnCard: z.boolean(),
+        hasCardNumber: z.boolean(),
+        hasExpiry: z.boolean(),
+        hasCvv: z.boolean(),
+      })
+      .optional(),
+  })
+  .optional();
+
 const chatPayloadSchema = z.object({
   message: z.string().trim().min(1).max(1000),
   cart: z
@@ -21,6 +54,7 @@ const chatPayloadSchema = z.object({
     )
     .max(30)
     .optional(),
+  uiContext: uiContextSchema,
   withAudio: z.boolean().optional(),
 });
 
@@ -78,6 +112,7 @@ export async function POST(request: NextRequest) {
         // Always bind session_id to the HMAC-verified token (blocks cross-session hijacking)
         session_id: verified.sessionId,
         cart: authoritativeCart,
+        ui_context: parsed.data.uiContext ?? {},
         with_audio: parsed.data.withAudio !== false,
       }),
     });

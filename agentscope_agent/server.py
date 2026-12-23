@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 """FastAPI server exposing the AgentScope 2.x Nova voice shopping agent."""
+import hmac
 import logging
+import os
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .agent import NovaVoiceService
 from .catalog import get_product_by_id
 from .config import (
-    AGENTSCOPE_CHAT_MODEL,
-    AGENTSCOPE_TTS_MODEL,
-    AGENTSCOPE_TTS_VOICE,
     ALLOWED_ORIGIN,
     GEMINI_API_KEY,
 )
@@ -31,6 +30,16 @@ app.add_middleware(
 )
 
 service = NovaVoiceService()
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
+
+
+def require_internal_token(x_internal_token: str | None = Header(default=None)) -> None:
+    """When AGENTSCOPE_INTERNAL_TOKEN is set, require callers to present it."""
+    expected = os.getenv("AGENTSCOPE_INTERNAL_TOKEN", "").strip()
+    if not expected:
+        return
+    if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized.")
 
 
 class ChatRequest(BaseModel):
@@ -40,7 +49,16 @@ class ChatRequest(BaseModel):
         pattern=r"^[a-zA-Z0-9_-]{4,64}$",
     )
     cart: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    ui_context: dict[str, Any] | None = None
     with_audio: bool = True
+
+
+class ContextSyncRequest(BaseModel):
+    session_id: str = Field(
+        default="default",
+        pattern=r"^[a-zA-Z0-9_-]{4,64}$",
+    )
+    ui_context: dict[str, Any] = Field(default_factory=dict)
 
 
 class TTSRequest(BaseModel):
@@ -56,17 +74,10 @@ class ResetRequest(BaseModel):
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "framework": "agentscope",
-        "chat_model": AGENTSCOPE_CHAT_MODEL,
-        "tts_model": AGENTSCOPE_TTS_MODEL,
-        "voice": AGENTSCOPE_TTS_VOICE,
-        "key_configured": bool(GEMINI_API_KEY),
-    }
+    return {"ok": True}
 
 
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(require_internal_token)])
 async def chat(req: ChatRequest) -> dict[str, Any]:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Voice assistant is not configured.")
@@ -96,6 +107,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         reply_text, actions = await session.chat(
             user_text=req.message,
             cart_snapshot=safe_cart,
+            ui_context=req.ui_context,
         )
         audio_b64 = None
         audio_mime = None
@@ -116,7 +128,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         )
 
 
-@app.post("/api/tts")
+@app.post("/api/tts", dependencies=[Depends(require_internal_token)])
 async def tts(req: TTSRequest) -> dict[str, Any]:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Voice synthesis is not configured.")
@@ -126,7 +138,7 @@ async def tts(req: TTSRequest) -> dict[str, Any]:
     return {"audioBase64": audio_b64, "audioMimeType": audio_mime}
 
 
-@app.post("/api/transcribe")
+@app.post("/api/transcribe", dependencies=[Depends(require_internal_token)])
 async def transcribe(
     audio: UploadFile = File(...),
     mime_type: str = Form(default="audio/webm"),
@@ -134,8 +146,9 @@ async def transcribe(
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Speech transcription is not configured.")
     try:
-        data = await audio.read()
-        if len(data) > 10 * 1024 * 1024:
+        # Read at most MAX_AUDIO_BYTES + 1 to avoid buffering unbounded uploads in memory
+        data = await audio.read(MAX_AUDIO_BYTES + 1)
+        if len(data) > MAX_AUDIO_BYTES:
             raise HTTPException(status_code=413, detail="Audio clip too large.")
         content_type = (audio.content_type or mime_type or "audio/webm").split(";")[0].strip()
         if not content_type.startswith("audio/"):
@@ -149,7 +162,14 @@ async def transcribe(
         raise HTTPException(status_code=502, detail="Unable to transcribe audio.")
 
 
-@app.post("/api/session/reset")
+@app.post("/api/session/context", dependencies=[Depends(require_internal_token)])
+async def sync_context(req: ContextSyncRequest) -> dict[str, Any]:
+    session = service.get_session(req.session_id)
+    session.update_ui_context(req.ui_context)
+    return {"ok": True}
+
+
+@app.post("/api/session/reset", dependencies=[Depends(require_internal_token)])
 async def reset(req: ResetRequest) -> dict[str, Any]:
     service.reset_session(req.session_id)
     return {"ok": True}

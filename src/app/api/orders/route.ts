@@ -5,18 +5,34 @@ import { dbCreateOrder, dbGetProductById } from "@/lib/db";
 import { isAllowedOrigin, isRateLimited } from "@/lib/voiceSecurity";
 import { deliveryInfoSchema } from "@/types/product";
 
-const orderPayloadSchema = z.object({
-  deliveryInfo: deliveryInfoSchema,
-  items: z
-    .array(
-      z.object({
-        productId: z.string().trim().min(1),
-        quantity: z.number().int().positive().max(20),
-      })
-    )
-    .min(1)
-    .max(30),
-});
+const orderPayloadSchema = z
+  .object({
+    deliveryInfo: deliveryInfoSchema,
+    items: z
+      .array(
+        z.object({
+          productId: z.string().trim().min(1),
+          quantity: z.number().int().positive().max(20),
+        })
+      )
+      .min(1)
+      .max(30),
+  })
+  .superRefine((data, ctx) => {
+    const perProductQty = new Map<string, number>();
+    for (const item of data.items) {
+      const next = (perProductQty.get(item.productId) ?? 0) + item.quantity;
+      if (next > 20) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items"],
+          message: "Maximum quantity per product is 20.",
+        });
+        break;
+      }
+      perProductQty.set(item.productId, next);
+    }
+  });
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +43,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
     const parsed = orderPayloadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -50,6 +75,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           { error: "Order contains an unknown product." },
           { status: 400 }
+        );
+      }
+      if (!product.inStock) {
+        return NextResponse.json(
+          { error: "Order contains an out-of-stock product." },
+          { status: 409 }
         );
       }
       validatedItems.push({

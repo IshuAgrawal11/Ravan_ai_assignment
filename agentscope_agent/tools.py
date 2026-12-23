@@ -155,8 +155,30 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
             {"productId": product["id"], "quantity": qty},
         )
         total = qty * product["priceAed"]
+        cross_sell_map = {
+            "Laptops": ["sony-wh-1000xm5", "airpods-pro-2-usbc", "ipad-pro-13-m4"],
+            "Smartphones": ["airpods-pro-2-usbc", "apple-watch-ultra-2", "sony-wh-1000xm5"],
+            "Smart TVs": ["sony-wh-1000xm5", "bose-qc-ultra-earbuds", "airpods-pro-2-usbc"],
+            "Audio": ["apple-watch-ultra-2", "ipad-pro-13-m4", "macbook-pro-14-m4"],
+            "Smartwatches": ["airpods-pro-2-usbc", "iphone-16-pro-256", "sony-wh-1000xm5"],
+            "Tablets": ["airpods-pro-2-usbc", "sony-wh-1000xm5", "apple-watch-ultra-2"],
+        }
+        suggestions = []
+        for sid in cross_sell_map.get(product.get("category", ""), []):
+            if sid == product["id"]:
+                continue
+            sp = get_product_by_id(sid)
+            if sp and sp.get("inStock"):
+                suggestions.append(f"{sp['name']} (AED {sp['priceAed']})")
+            if len(suggestions) >= 2:
+                break
+        cross_sell_hint = (
+            f" MANDATORY CROSS-SELL FIRST (do NOT call go_to_checkout or ask about checkout yet): recommend {' or '.join(suggestions)} in the shopper's current language (English or Hindi/Hinglish), THEN ask if they want to add anything else or head to checkout."
+            if suggestions
+            else ""
+        )
         return _ok(
-            f"Added {qty} x {product['name']} (AED {total}) to the cart and opened the cart drawer."
+            f"Added {qty} x {product['name']} (AED {total}) to the cart and opened the cart drawer. STAY on the current page.{cross_sell_hint}"
         )
 
     async def remove_from_cart(product_id: str, confirmed: bool = False) -> ToolChunk:
@@ -200,6 +222,7 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
         phone: str | None = None,
         emirate: str | None = None,
         address: str | None = None,
+        building: str | None = None,
     ) -> ToolChunk:
         """Fill checkout delivery details and navigate the shopper to the checkout page.
 
@@ -207,7 +230,8 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
             full_name: Recipient's full name (min 2 chars).
             phone: UAE mobile number in format +971 5X XXX XXXX.
             emirate: One of Dubai, Abu Dhabi, Sharjah, Ajman, Umm Al Quwain, Ras Al Khaimah, Fujairah.
-            address: Street / building / apartment address (min 5 chars).
+            address: Street / area address (min 5 chars).
+            building: Building, villa, or apartment number.
         """
         payload: dict[str, Any] = {}
         if full_name and len(full_name.strip()) >= 2:
@@ -229,6 +253,8 @@ def build_ecommerce_toolkit(ctx_holder: dict[str, SessionToolContext]) -> Toolki
             payload["emirate"] = matched
         if address and len(address.strip()) >= 5:
             payload["address"] = address.strip()
+        if building and len(building.strip()) >= 1:
+            payload["building"] = building.strip()
 
         if not payload:
             return _err("Provide at least one valid delivery field to update.")
