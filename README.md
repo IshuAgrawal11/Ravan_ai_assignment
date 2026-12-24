@@ -161,7 +161,7 @@ sequenceDiagram
 ## Project Structure
 
 ```text
-ecity-voice-demo/
+Ravan_ai_assignment/
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx                    # Ecity UAE storefront catalog
@@ -215,7 +215,7 @@ ecity-voice-demo/
 ### 1. Clone & install dependencies
 ```bash
 git clone https://github.com/IshuAgrawal11/Ravan_ai_assignment.git
-cd Ravan_ai_assignment/ecity-voice-demo
+cd Ravan_ai_assignment
 npm install
 ```
 
